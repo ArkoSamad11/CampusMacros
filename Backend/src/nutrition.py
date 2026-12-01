@@ -59,7 +59,10 @@ def _matching_words(name):
 
 def _is_menu_category(name):
     words = {CATEGORY_SPELLINGS.get(word, word) for word in tokens(name)}
-    return any(category.issubset(words) for category in MENU_CATEGORY_WORDS)
+    for category in MENU_CATEGORY_WORDS:
+        if category.issubset(words):
+            return True
+    return False
 
 
 def lookup(name, api_key, session):
@@ -132,6 +135,17 @@ def valid(value):
     return type(value) in (int, float) and math.isfinite(value) and value >= 0
 
 
+def store_usda(dish, match):
+    values, fdc_id, reference_name = match
+    dish.calories = values["calories"]
+    dish.protein = values["protein"]
+    dish.carbs = values["carbs"]
+    dish.fat = values["fat"]
+    dish.serving_description = f"100 g of USDA reference: {reference_name}"
+    dish.nutrition_source = "usda"
+    dish.nutrition_source_url = f"https://fdc.nal.usda.gov/food-details/{fdc_id}/nutrients"
+
+
 def enrich_nutrition(api_key, limit, retry_unmatched=False):
     now = int(time.time())
     today = ithaca_now().date().isoformat()
@@ -162,14 +176,7 @@ def enrich_nutrition(api_key, limit, retry_unmatched=False):
             match = results[key]
             dish.usda_checked_at = now
             if match is not None:
-                values, fdc_id, reference_name = match
-                dish.calories = values["calories"]
-                dish.protein = values["protein"]
-                dish.carbs = values["carbs"]
-                dish.fat = values["fat"]
-                dish.serving_description = f"100 g of USDA reference: {reference_name}"
-                dish.nutrition_source = "usda"
-                dish.nutrition_source_url = f"https://fdc.nal.usda.gov/food-details/{fdc_id}/nutrients"
+                store_usda(dish, match)
                 matched += 1
             db.session.commit()
     return {"checked": len(candidates), "matched": matched}

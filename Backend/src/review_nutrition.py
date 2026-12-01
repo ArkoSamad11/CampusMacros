@@ -12,6 +12,15 @@ from llm_common import ProviderError
 from nutrition_review import ReviewConflict, decide_estimate, next_dishes, pending_reviews, prepare_dish
 
 
+def prepare_batch():
+    provider, key = llm_provider()
+    usda_key = os.environ.get("USDA_API_KEY", "").strip() or "DEMO_KEY"
+    with requests.Session() as client:
+        for dish in next_dishes():
+            state = prepare_dish(dish, usda_key, provider.web_estimate, key, client)
+            print(f"{dish.id} {dish.name}: {state}", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -25,12 +34,7 @@ def main():
     with app.app_context():
         try:
             if args.command == "prepare":
-                provider, key = llm_provider()
-                usda_key = os.environ.get("USDA_API_KEY", "").strip() or "DEMO_KEY"
-                with requests.Session() as client:
-                    for dish in next_dishes():
-                        state = prepare_dish(dish, usda_key, provider.web_estimate, key, client)
-                        print(f"{dish.id} {dish.name}: {state}", flush=True)
+                prepare_batch()
             elif args.command == "pending":
                 print(json.dumps(pending_reviews(), indent=2))
             else:

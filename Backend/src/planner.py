@@ -7,6 +7,9 @@ from dining import MACROS, dish_payload, menu_items
 
 PORTIONS = (0.5, 1.0, 1.5, 2.0)
 PLANNING_PERIODS = ("breakfast", "lunch", "dinner")
+MAX_CANDIDATES = 12
+MAX_DISHES_PER_MEAL = 3
+CALORIE_BAND_SIZE = 50
 
 
 def snapshot(items, day):
@@ -21,8 +24,12 @@ def snapshot(items, day):
             continue
         for macro in MACROS:
             totals[macro] += dish["macros"][macro] * portion
-    return {"date": day, "items": rows, "macros": {key: round(value, 2) for key, value in totals.items()},
-            "missing_nutrition_count": missing}
+    return {
+        "date": day,
+        "items": rows,
+        "macros": {key: round(value, 2) for key, value in totals.items()},
+        "missing_nutrition_count": missing,
+    }
 
 
 def _score(values, goals):
@@ -33,6 +40,13 @@ def _score(values, goals):
         if target is not None:
             distance += abs(value - target) / max(target, 1)
     return distance, -protein, calories
+
+
+def _candidate_rank(option):
+    item, values = option
+    calories, protein, _, _ = values
+    protein_per_calorie = protein / max(calories, 1)
+    return -protein_per_calorie, item.id
 
 
 def _options(menu, cap):
@@ -52,16 +66,17 @@ def _options(menu, cap):
         if values[0] * 0.5 <= cap:
             options.append((item, values))
     # Keep the enumeration bounded for dining rooms with hundreds of entries.
-    options.sort(key=lambda option: (-option[1][1] / max(option[1][0], 1), option[0].id))
+    options.sort(key=_candidate_rank)
     candidates = []
     seen_dishes = set()
     for item, values in options:
         if item.dish_id not in seen_dishes:
             candidates.append((item, values))
             seen_dishes.add(item.dish_id)
-        if len(candidates) == 12:
+        if len(candidates) == MAX_CANDIDATES:
             break
-    for size in range(1, min(3, len(candidates)) + 1):
+    largest_meal = min(MAX_DISHES_PER_MEAL, len(candidates))
+    for size in range(1, largest_meal + 1):
         for selected in combinations(candidates, size):
             for portions in product(PORTIONS, repeat=size):
                 totals = [0.0, 0.0, 0.0, 0.0]
@@ -104,7 +119,7 @@ def _full_day_options(menus, cap):
             if menu.meal_period != period:
                 continue
             for values, items in _options(menu, cap):
-                key = int(values[0] // 50)
+                key = int(values[0] // CALORIE_BAND_SIZE)
                 existing = meal_options.get(key)
                 if existing is None or values[1] > existing[0][1]:
                     meal_options[key] = (values, items)
@@ -114,7 +129,7 @@ def _full_day_options(menus, cap):
                 combined = [a + b for a, b in zip(running, values)]
                 if combined[0] > cap:
                     continue
-                key = int(combined[0] // 50)
+                key = int(combined[0] // CALORIE_BAND_SIZE)
                 existing = expanded.get(key)
                 if existing is None or combined[1] > existing[0][1]:
                     expanded[key] = (combined, plate + items)

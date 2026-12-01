@@ -11,4 +11,6 @@ requests==2.28.1
 SQLAlchemy==1.4.42
 urllib3==1.26.12
 Werkzeug==2.2.2
+
+# Vertex AI service-account authentication.
 google-auth[requests]>=2.38,<3

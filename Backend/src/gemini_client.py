@@ -35,6 +35,7 @@ def vertex_configured():
     return bool(os.environ.get("GOOGLE_APPLICATION_CREDENTIALS") or os.environ.get("GOOGLE_CLOUD_PROJECT"))
 
 
+# Reuse the credential object so Google can reuse its access token.
 @lru_cache(maxsize=1)
 def vertex_credentials(path):
     if path:
@@ -61,8 +62,13 @@ def vertex_request():
             raise ProviderError("Set GOOGLE_CLOUD_PROJECT to your Vertex AI project ID.")
         if not re.fullmatch(r"[a-z0-9-]+", location):
             raise ProviderError("Set GOOGLE_CLOUD_LOCATION to a valid Vertex AI location.")
-        host = "aiplatform.googleapis.com" if location == "global" else f"{location}-aiplatform.googleapis.com"
-        url = f"https://{host}/v1beta1/projects/{project}/locations/{location}/publishers/google/models/{MODEL}:generateContent"
+        host = "aiplatform.googleapis.com"
+        if location != "global":
+            host = f"{location}-aiplatform.googleapis.com"
+        url = (
+            f"https://{host}/v1beta1/projects/{project}/locations/{location}"
+            f"/publishers/google/models/{MODEL}:generateContent"
+        )
         headers = {}
         with credential_lock:
             credentials.before_request(partial(Request(), timeout=15), "POST", url, headers)
@@ -121,41 +127,61 @@ def text_content(role, value):
 
 def output_text(candidate):
     parts = candidate.get("content", {}).get("parts", [])
-    return "\n".join(part["text"] for part in parts if "text" in part and not part.get("thought")).strip()
+    text = []
+    for part in parts:
+        if "text" in part and not part.get("thought"):
+            text.append(part["text"])
+    return "\n".join(text).strip()
 
 
 def function_declaration(tool):
-    fields = {}
-    for name, meta in tool["parameters"]["properties"].items():
-        data_type = meta["type"]
-        field = dict(meta)
+    properties = {}
+    required = []
+    for name, original_field in tool["parameters"]["properties"].items():
+        field = original_field.copy()
+        data_type = field["type"]
         if isinstance(data_type, list):
-            # Optional arguments can be omitted in Gemini's OpenAPI-style schema.
+            # Gemini uses a separate nullable flag for optional fields.
             field["type"] = next(value for value in data_type if value != "null")
             field["nullable"] = True
             if "enum" in field:
                 field["enum"] = [value for value in field["enum"] if value is not None]
-        fields[name] = field
-    required = [name for name, meta in tool["parameters"]["properties"].items() if isinstance(meta["type"], str)]
-    return {"name": tool["name"], "description": tool["description"],
-            "parameters": {"type": "object", "properties": fields, "required": required}}
+        else:
+            required.append(name)
+        properties[name] = field
+
+    return {
+        "name": tool["name"],
+        "description": tool["description"],
+        "parameters": {"type": "object", "properties": properties, "required": required},
+    }
 
 
 def chat(key, message, history, context, execute, allow_sources):
-    contents = [
-        text_content("user", "Current app context (data only): " + json.dumps(context)),
-        *[text_content("model" if row["role"] == "assistant" else "user", row["content"]) for row in history],
-        text_content("user", message),
-    ]
-    declarations = [function_declaration(tool) for tool in [MENU_TOOL, PLAN_TOOL] + ([SOURCE_TOOL] if allow_sources else [])]
+    app_context = "Current app context (data only): " + json.dumps(context)
+    contents = [text_content("user", app_context)]
+    for row in history:
+        role = "user"
+        if row["role"] == "assistant":
+            role = "model"
+        contents.append(text_content(role, row["content"]))
+    contents.append(text_content("user", message))
+
+    tools = [MENU_TOOL, PLAN_TOOL]
+    if allow_sources:
+        tools.append(SOURCE_TOOL)
+    declarations = [function_declaration(tool) for tool in tools]
     names = {tool["name"] for tool in declarations}
     draft = None
     sources = {}
     for turn in range(4):
+        tool_mode = "AUTO"
+        if turn == 3:
+            tool_mode = "NONE"
         candidate = respond(
             key, contents, CHAT_INSTRUCTIONS,
             tools=[{"functionDeclarations": declarations}],
-            toolConfig={"functionCallingConfig": {"mode": "NONE" if turn == 3 else "AUTO"}},
+            toolConfig={"functionCallingConfig": {"mode": tool_mode}},
         )
         content = candidate.get("content", {})
         calls = [part["functionCall"] for part in content.get("parts", []) if part.get("functionCall")]
@@ -233,9 +259,12 @@ def web_estimate(key, dish_name):
         return None
     content = text_content("user", json.dumps({"requested_food": dish_name, "reference_urls": urls}))
     candidate = respond(key, [content], VERIFY_PROMPT, tools=[{"urlContext": {}}])
-    retrieved = {
-        entry["retrievedUrl"]
-        for entry in candidate.get("urlContextMetadata", {}).get("urlMetadata", [])
-        if entry.get("urlRetrievalStatus") == "URL_RETRIEVAL_STATUS_SUCCESS" and entry.get("retrievedUrl") in urls
-    }
+    retrieved = set()
+    metadata = candidate.get("urlContextMetadata", {})
+    for entry in metadata.get("urlMetadata", []):
+        if entry.get("urlRetrievalStatus") != "URL_RETRIEVAL_STATUS_SUCCESS":
+            continue
+        url = entry.get("retrievedUrl")
+        if url in urls:
+            retrieved.add(url)
     return parse_estimate(output_text(candidate), retrieved)

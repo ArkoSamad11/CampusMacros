@@ -9,6 +9,25 @@ from assistant import cleaned_goals, llm_provider, run_assistant
 from llm_common import ProviderError
 
 
+def validated_history(history):
+    error = "History can contain up to eight user or assistant messages."
+    if not isinstance(history, list) or len(history) > 8:
+        raise ValueError(error)
+
+    messages = []
+    for row in history:
+        if not isinstance(row, dict):
+            raise ValueError(error)
+        role = row.get("role")
+        if role not in ("user", "assistant"):
+            raise ValueError(error)
+        content = row.get("content")
+        if not isinstance(content, str) or not 1 <= len(content) <= 6000:
+            raise ValueError(error)
+        messages.append({"role": role, "content": content})
+    return messages
+
+
 def chat():
     token = os.environ.get("CAMPUSMACROS_CHAT_ACCESS_TOKEN")
     if not token:
@@ -23,14 +42,10 @@ def chat():
     message = body["message"].strip()
     if not 1 <= len(message) <= 1500:
         return jsonify(error="Use a message of 1–1,500 characters."), 400
-    history = body.get("history", [])
-    if not isinstance(history, list) or len(history) > 8 or any(
-        not isinstance(row, dict) or row.get("role") not in ("user", "assistant")
-        or not isinstance(row.get("content"), str) or not 1 <= len(row["content"]) <= 6000
-        for row in history
-    ):
-        return jsonify(error="History can contain up to eight user or assistant messages."), 400
-    history = [{"role": row["role"], "content": row["content"]} for row in history]
+    try:
+        history = validated_history(body.get("history", []))
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
     try:
         goals = cleaned_goals(body.get("goals", {}))
     except ValueError as exc:

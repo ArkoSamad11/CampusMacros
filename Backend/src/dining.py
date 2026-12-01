@@ -72,26 +72,31 @@ def import_menus(payload):
         hall.location = room.get("location") or ""
 
         for event in room["events"]:
-            period = PERIODS.get(event.get("type"))
-            if period is None:
-                continue
-            start = datetime.fromisoformat(event["startTimestamp"].replace("Z", "+00:00"))
-            end = datetime.fromisoformat(event["endTimestamp"].replace("Z", "+00:00"))
-            if start.tzinfo is None or end.tzinfo is None or end <= start:
-                raise ValueError("Eatery returned an invalid meal window.")
-            timestamp = int(start.timestamp())
-            day = start.astimezone(ITHACA).date().isoformat()
-            menu = Menu.query.filter_by(hall=hall, starts_at=timestamp, meal_period=period).first()
-            if menu is None:
-                menu = Menu(hall=hall, meal_period=period, service_date=day, starts_at=timestamp)
-                db.session.add(menu)
-            menu.ends_at = int(end.timestamp())
-            menu.published = True
-            _save_menu_items(menu, event.get("menu") or [])
-            service_count += 1
+            if _save_service(hall, event):
+                service_count += 1
 
     db.session.commit()
     return {"halls": len(rooms), "services": service_count}
+
+
+def _save_service(hall, event):
+    period = PERIODS.get(event.get("type"))
+    if period is None:
+        return False
+    start = datetime.fromisoformat(event["startTimestamp"].replace("Z", "+00:00"))
+    end = datetime.fromisoformat(event["endTimestamp"].replace("Z", "+00:00"))
+    if start.tzinfo is None or end.tzinfo is None or end <= start:
+        raise ValueError("Eatery returned an invalid meal window.")
+    timestamp = int(start.timestamp())
+    day = start.astimezone(ITHACA).date().isoformat()
+    menu = Menu.query.filter_by(hall=hall, starts_at=timestamp, meal_period=period).first()
+    if menu is None:
+        menu = Menu(hall=hall, meal_period=period, service_date=day, starts_at=timestamp)
+        db.session.add(menu)
+    menu.ends_at = int(end.timestamp())
+    menu.published = True
+    _save_menu_items(menu, event.get("menu") or [])
+    return True
 
 
 def _save_menu_items(menu, categories):
@@ -160,8 +165,10 @@ def dish_payload(item):
 
     source = dish.nutrition_source or None
     macros = None
-    review = db.session.get(NutritionReview, dish.id) if source == "ai" else None
-    waiting_for_review = source == "ai" and (review is None or review.state != "approved")
+    waiting_for_review = False
+    if source == "ai":
+        review = db.session.get(NutritionReview, dish.id)
+        waiting_for_review = review is None or review.state != "approved"
     if waiting_for_review:
         source = None
     elif source or sample or dish.serving_description:
@@ -186,9 +193,15 @@ def dish_payload(item):
         if estimate is not None:
             ranges = json.loads(estimate.ranges)
 
+    serving_description = "Serving size unavailable"
+    if not waiting_for_review and dish.serving_description:
+        serving_description = dish.serving_description
+
     return {
-        "id": str(item.id), "name": dish.name, "station": item.station or "",
-        "serving_description": (dish.serving_description if not waiting_for_review else "") or "Serving size unavailable",
+        "id": str(item.id),
+        "name": dish.name,
+        "station": item.station or "",
+        "serving_description": serving_description,
         "dietary_tags": json.loads(item.dietary_tags or "[]"),
         "macros": macros,
         "macro_ranges": ranges,

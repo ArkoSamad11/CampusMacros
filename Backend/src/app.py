@@ -154,6 +154,7 @@ def delete_saved_plan(plan_id):
 
 @app.route("/v1/chat", methods=["POST"])
 def dining_assistant():
+    """Handle a dining assistant message through the chat API."""
     return chat()
 
 

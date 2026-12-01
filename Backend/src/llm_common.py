@@ -19,27 +19,56 @@ SCOPE_FIELDS = {
 
 
 def function_tool(name, description, properties):
-    return {"type": "function", "name": name, "description": description,
-            "parameters": {"type": "object", "properties": properties, "required": list(properties),
-                           "additionalProperties": False}, "strict": True}
+    parameters = {
+        "type": "object",
+        "properties": properties,
+        "required": list(properties),
+        "additionalProperties": False,
+    }
+    return {
+        "type": "function",
+        "name": name,
+        "description": description,
+        "parameters": parameters,
+        "strict": True,
+    }
 
 
+menu_fields = SCOPE_FIELDS.copy()
+menu_fields["station"] = {
+    "type": ["string", "null"],
+    "description": "A named dining station, such as Chef's Table, or null for all stations.",
+}
 MENU_TOOL = function_tool(
-    "get_menu", "Read Cornell dining hours and all matching menu items, grouped by dining station.",
-    {**SCOPE_FIELDS, "station": {"type": ["string", "null"],
-     "description": "A named dining station, such as Chef's Table, or null for all stations."}},
+    "get_menu",
+    "Read Cornell dining hours and all matching menu items, grouped by dining station.",
+    menu_fields,
 )
-PLAN_TOOL = function_tool("build_meal_plan",
+
+plan_fields = SCOPE_FIELDS.copy()
+for goal in GOALS:
+    plan_fields[goal] = {"type": ["number", "null"]}
+PLAN_TOOL = function_tool(
+    "build_meal_plan",
     "Draft meals with real Cornell menu items and stored nutrition. Returns one option per hall for a campus area.",
-    {**SCOPE_FIELDS, **{goal: {"type": ["number", "null"]} for goal in GOALS}})
-SOURCE_TOOL = function_tool("nutrition_source",
+    plan_fields,
+)
+
+SOURCE_TOOL = function_tool(
+    "nutrition_source",
     "Retrieve the saved reference link when the user explicitly asks for a source for a particular dish.",
-    {"dish": {"type": "string"}, "hall": HALL_FIELD})
+    {"dish": {"type": "string"}, "hall": HALL_FIELD},
+)
+
 CHAT_INSTRUCTIONS = (
     "You are CampusMacros, an assistant for Cornell dining halls. Use the actual date, current local time, and open services in the initial context. "
     "The initial open_now data contains hours only. For any question about dishes, stations, or hours outside that summary, call get_menu. "
-    "Pass the hall, meal, date, and station when the user specifies them. If they ask for the entire menu, include every returned station. "
+    "Use the user's wording and recent conversation to resolve the hall, date, meal, and station. "
+    "For present-tense availability with no other time requested, use meal now and today's date in Ithaca. "
+    "Pass an explicit date or meal when the user requests one. Leave station null unless the user names or refers to one. "
     "Use the latest menu tool result over any dish or station claims in earlier chat messages. "
+    "Use exact listed dish names and never infer ingredients or items from headings such as Salad Bar. "
+    "When no service or dish is listed, say what Eatery could confirm. "
     "If Eatery could not refresh, describe stored hours as the last published schedule. "
     "Use build_meal_plan for concrete meals or macro changes. "
     "Treat on North or North Campus as a campus area covering Morrison, North Star and Risley. "
@@ -91,14 +120,24 @@ def parse_estimate(reply, sources):
             return None
         if type(grams) not in (int, float) or not 1 <= grams <= 2000:
             return None
+        checked_macros = {}
         for macro in MACROS:
-            low, high = bounds[macro]["low"], bounds[macro]["high"]
-            maximum = grams * (9 if macro == "calories" else 1)
-            if any(type(value) not in (int, float) or not math.isfinite(value) for value in (low, high)):
-                return None
+            low = bounds[macro]["low"]
+            high = bounds[macro]["high"]
+            maximum = grams
+            if macro == "calories":
+                maximum = 9 * grams
+            for value in (low, high):
+                if type(value) not in (int, float) or not math.isfinite(value):
+                    return None
             if not 0 <= low <= high <= maximum:
                 return None
-        return {"source_url": url, "reference": name.strip(), "grams": grams,
-                "macros": {macro: bounds[macro] for macro in MACROS}}
+            checked_macros[macro] = bounds[macro]
+        return {
+            "source_url": url,
+            "reference": name.strip(),
+            "grams": grams,
+            "macros": checked_macros,
+        }
     except (KeyError, TypeError, ValueError, OverflowError, AttributeError):
         return None

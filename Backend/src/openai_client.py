@@ -1,4 +1,4 @@
-"""OpenAI Responses API calls for the local CampusMacros demo."""
+"""Send chat and nutrition requests to the OpenAI Responses API."""
 
 import json
 import os
@@ -13,12 +13,18 @@ RESPONSES = "https://api.openai.com/v1/responses"
 
 
 def respond(key, **payload):
+    body = {
+        "model": MODEL,
+        "store": False,
+        "max_output_tokens": 2200,
+        "reasoning": {"effort": "low"},
+    }
+    body.update(payload)
     try:
         response = requests.post(
             RESPONSES,
             headers={"Authorization": f"Bearer {key}"},
-            json={"model": MODEL, "store": False, "max_output_tokens": 2200,
-                  "reasoning": {"effort": "low"}, **payload},
+            json=body,
             timeout=(8, 45),
         )
     except requests.RequestException:
@@ -39,10 +45,13 @@ def respond(key, **payload):
 
 
 def output_text(data):
-    parts = [
-        part["text"] for message in data.get("output", []) if message.get("type") == "message"
-        for part in message.get("content", []) if part.get("type") == "output_text"
-    ]
+    parts = []
+    for message in data.get("output", []):
+        if message.get("type") != "message":
+            continue
+        for part in message.get("content", []):
+            if part.get("type") == "output_text":
+                parts.append(part["text"])
     return "\n".join(parts).strip()
 
 
@@ -52,7 +61,10 @@ def chat(key, message, history, context, execute, allow_sources):
         *history,
         {"role": "user", "content": message},
     ]
-    tools = [MENU_TOOL, PLAN_TOOL] + ([SOURCE_TOOL] if allow_sources else [])
+    tools = [MENU_TOOL, PLAN_TOOL]
+    if allow_sources:
+        tools.append(SOURCE_TOOL)
+    tool_names = {tool["name"] for tool in tools}
     draft = None
     sources = {}
     for turn in range(4):
@@ -74,7 +86,7 @@ def chat(key, message, history, context, execute, allow_sources):
                 name = call["name"]
             except (ValueError, KeyError):
                 raise ProviderError("The model returned an invalid dining request.") from None
-            if not isinstance(arguments, dict) or name not in [tool["name"] for tool in tools]:
+            if not isinstance(arguments, dict) or name not in tool_names:
                 raise ProviderError("The model returned an unexpected tool request.")
             tool_result = execute(name, arguments)
             if name == PLAN_TOOL["name"] and ("items" in tool_result or "hall_options" in tool_result):
@@ -82,8 +94,11 @@ def chat(key, message, history, context, execute, allow_sources):
             if name == SOURCE_TOOL["name"]:
                 for source in tool_result.get("sources", []):
                     sources[source["url"]] = source
-            inputs.append({"type": "function_call_output", "call_id": call["call_id"],
-                           "output": json.dumps(tool_result)})
+            inputs.append({
+                "type": "function_call_output",
+                "call_id": call["call_id"],
+                "output": json.dumps(tool_result),
+            })
     raise ProviderError("OpenAI returned no chat text. You can retry.")
 
 
@@ -96,10 +111,11 @@ def web_estimate(key, dish_name):
         tool_choice="required",
         include=["web_search_call.action.sources"],
     )
-    sources = {
-        source["url"]
-        for item in result.get("output", []) if item.get("type") == "web_search_call"
-        for source in item.get("action", {}).get("sources", [])
-        if isinstance(source, dict) and isinstance(source.get("url"), str)
-    }
+    sources = set()
+    for item in result.get("output", []):
+        if item.get("type") != "web_search_call":
+            continue
+        for source in item.get("action", {}).get("sources", []):
+            if isinstance(source, dict) and isinstance(source.get("url"), str):
+                sources.add(source["url"])
     return parse_estimate(output_text(result), sources)

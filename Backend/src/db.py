@@ -195,7 +195,8 @@ class Dish(db.Model):
 
 
 class NutritionEstimate(db.Model):
-    """Web estimate ranges kept with the dish after a reviewer approves it."""
+    """Approved calorie and macro ranges for a dish."""
+
     __tablename__ = "nutrition_estimates"
 
     dish_id = db.Column(db.Integer, db.ForeignKey("dishes.id"), primary_key=True)
@@ -203,10 +204,12 @@ class NutritionEstimate(db.Model):
 
 
 class NutritionReview(db.Model):
+    """The review status and original web estimate for one dish."""
+
     __tablename__ = "nutrition_reviews"
 
     dish_id = db.Column(db.Integer, db.ForeignKey("dishes.id"), primary_key=True)
     state = db.Column(db.String, nullable=False)
-    estimate = db.Column(db.String)
+    estimate = db.Column(db.String)  # JSON with the source, serving size, and macro ranges.
     created_at = db.Column(db.Integer, nullable=False)
     reviewed_at = db.Column(db.Integer)

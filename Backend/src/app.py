@@ -4,6 +4,7 @@ from pathlib import Path
 from flask import Flask, request
 
 import api_v1
+from assistant_api import chat
 from db import db, Dish, Menuitem, Mealplan
 from seed import seed_database
 
@@ -149,6 +150,11 @@ def save_meal_plan():
 @app.route("/v1/meal-plans/<int:plan_id>", methods=["DELETE"])
 def delete_saved_plan(plan_id):
     return delete_mealplan(plan_id)
+
+
+@app.route("/v1/chat", methods=["POST"])
+def dining_assistant():
+    return chat()
 
 
 if __name__ == "__main__":

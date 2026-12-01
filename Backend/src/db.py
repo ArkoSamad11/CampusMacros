@@ -192,3 +192,21 @@ class Dish(db.Model):
             "carbs": self.carbs,
             "fat": self.fat,
         }
+
+
+class NutritionEstimate(db.Model):
+    """Web estimate ranges kept with the dish after a reviewer approves it."""
+    __tablename__ = "nutrition_estimates"
+
+    dish_id = db.Column(db.Integer, db.ForeignKey("dishes.id"), primary_key=True)
+    ranges = db.Column(db.String, nullable=False)
+
+
+class NutritionReview(db.Model):
+    __tablename__ = "nutrition_reviews"
+
+    dish_id = db.Column(db.Integer, db.ForeignKey("dishes.id"), primary_key=True)
+    state = db.Column(db.String, nullable=False)
+    estimate = db.Column(db.String)
+    created_at = db.Column(db.Integer, nullable=False)
+    reviewed_at = db.Column(db.Integer)

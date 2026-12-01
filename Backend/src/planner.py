@@ -38,10 +38,17 @@ def _score(values, goals):
 def _options(menu, cap):
     options = []
     for item in menu_items(menu):
-        macros = dish_payload(item)["macros"]
+        payload = dish_payload(item)
+        macros = payload["macros"]
         if macros is None or macros["calories"] <= 0:
             continue
-        values = tuple(macros[name] for name in MACROS)
+        ranges = payload["macro_ranges"]
+        values = (
+            ranges.get("calories", {}).get("high", macros["calories"]),
+            ranges.get("protein", {}).get("low", macros["protein"]),
+            macros["carbs"],
+            macros["fat"],
+        )
         if values[0] * 0.5 <= cap:
             options.append((item, values))
     # Keep the enumeration bounded for dining rooms with hundreds of entries.

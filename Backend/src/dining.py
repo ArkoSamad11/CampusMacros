@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 import requests
 
-from db import DiningHall, Dish, Menu, Menuitem, db
+from db import DiningHall, Dish, Menu, Menuitem, NutritionEstimate, NutritionReview, db
 
 
 EATERY_URL = "https://eatery-backend.cornellappdev.com/eateries"
@@ -160,7 +160,11 @@ def dish_payload(item):
 
     source = dish.nutrition_source or None
     macros = None
-    if source or sample or dish.serving_description:
+    review = db.session.get(NutritionReview, dish.id) if source == "ai" else None
+    waiting_for_review = source == "ai" and (review is None or review.state != "approved")
+    if waiting_for_review:
+        source = None
+    elif source or sample or dish.serving_description:
         macros = {
             "calories": dish.calories,
             "protein": dish.protein,
@@ -177,14 +181,19 @@ def dish_payload(item):
         if low is not None and high is not None:
             ranges[macro] = {"low": low, "high": high}
 
+    if source == "ai":
+        estimate = db.session.get(NutritionEstimate, dish.id)
+        if estimate is not None:
+            ranges = json.loads(estimate.ranges)
+
     return {
         "id": str(item.id), "name": dish.name, "station": item.station or "",
-        "serving_description": dish.serving_description or "Serving size unavailable",
+        "serving_description": (dish.serving_description if not waiting_for_review else "") or "Serving size unavailable",
         "dietary_tags": json.loads(item.dietary_tags or "[]"),
         "macros": macros,
         "macro_ranges": ranges,
         "source": source,
-        "source_url": dish.nutrition_source_url,
+        "source_url": dish.nutrition_source_url if source else None,
         "hall_name": hall_name,
         "meal": meal,
         "service_date": service_date,

@@ -1,72 +1,261 @@
 # CampusMacros backend
 
-The API uses the Cornell Eatery feed for menus and hours. Flask stores menus, accounts, and meal plans in SQLite. Gemini receives requests from Flask using the server’s credential.
+A Flask API for Cornell dining halls. It downloads menus from AppDev's Eatery API, finds
+calories and macros for every food, saves meal plans for each user, and runs a chatbot
+powered by Gemini that can answer questions like *"~800 calorie dinner on North Campus"*
+or *"how many calories are in fried vegan tenders?"*.
 
-## Run locally
+## How it fits together
 
-Install `Backend/requirements.txt`, then run these commands from `Backend/src`.
+| File | What it does |
+| --- | --- |
+| `app.py` | Flask app and every route |
+| `db.py` | SQLAlchemy models |
+| `auth.py` | Password hashing and session tokens |
+| `eatery.py` | Downloads dining hall menus from Eatery |
+| `nutrition.py` | Finds a food's nutrition: our database → USDA → Gemini web search |
+| `gemini.py` | The only file that talks to the Gemini API |
+| `chatbot.py` | The chatbot's instructions and the three tools Gemini can call |
+| `planner.py` | Picks dishes that add up close to a calorie goal |
+| `sync_data.py` | Background jobs that refresh menus and fill in nutrition |
+| `utils.py` | Ithaca date and time helpers |
 
-```sh
-export CAMPUSMACROS_SESSION_SECRET="$(python -c 'import secrets; print(secrets.token_hex(32))')"
-export CAMPUSMACROS_LOCAL_HTTP=1
-python sync_data.py menus
-python app.py
+### Finding a food's nutrition
+
+1. **Our database.** Every lookup is saved in the `foods` table, including misses, so each
+   food is searched only once. Names are matched without case, punctuation or word order,
+   so "Fried Vegan Tenders" and "vegan tenders, fried" are the same food.
+2. **USDA FoodData Central**, including packaged (Branded) foods. Values are per 100 g.
+3. **Gemini with Google Search**, only when USDA has no match. The result is saved only if
+   Gemini actually searched the web and the macros roughly add up to the calories
+   (4 kcal per gram of protein and carbs, 9 per gram of fat). These foods have
+   `"source": "ai"` so the app can label them as estimates.
+
+### The chatbot
+
+`POST /api/chat/` sends the user's message to Gemini along with three Python functions it
+may call: `look_up_calories`, `get_menu`, and `build_meal`. Gemini decides which ones to
+call and writes the reply. The numbers always come from our database and `planner.py`,
+not from the model's memory. When `build_meal` suggests meals, they are returned in
+`meal_plans` so the app can offer a "Save" button.
+
+### Database
+
+```
+users ─┬─< user_sessions
+       └─< meal_plans ─< meal_plan_items >─ foods ─< menu_items >─ menus >─ dining_halls
 ```
 
-Use a stable session secret across production restarts. Menu and nutrition imports run against the same SQLite database as the API. Set `CAMPUSMACROS_INSTANCE_PATH` to the absolute directory on a persistent volume for both processes. An existing database gets new account and ownership tables at startup. Legacy plans without an owner are retained in SQLite and omitted from account-scoped API responses.
+`meal_plan_items` connects meal plans and foods (many-to-many) and stores the servings.
 
-## Deployment start command
+## Running locally
 
-Install `Backend/requirements.txt`. From `Backend/src`, run the API behind the host's HTTPS proxy.
+Requires Python 3.11 or newer.
 
 ```sh
-gunicorn --no-control-socket --bind "${CAMPUSMACROS_BIND:-127.0.0.1:${PORT:-8000}}" --timeout 120 app:app
+cd Backend
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env          # then add your GEMINI_API_KEY and USDA_API_KEY
+set -a; source .env; set +a
+
+cd src
+python sync_data.py menus            # download menus
+python sync_data.py nutrition 40     # look up nutrition for 40 menu foods
+python app.py                        # http://127.0.0.1:8000
 ```
 
-Set `CAMPUSMACROS_BIND` to the address required by your host if its proxy runs outside the API's network namespace. Give the service and the scheduled worker a shared, persistent instance directory. Set `GEMINI_API_KEY` in the service's secret settings and use a Gemini Developer API project on the Free Tier for zero-cost testing. On-device testing through Xcode and TestFlight or App Store distribution are separate from the Flask hosting setup.
+Get a free USDA key at <https://fdc.nal.usda.gov/api-key-signup>. Without one the shared
+`DEMO_KEY` is used, which is rate-limited, and failed USDA lookups fall back to the
+slower Gemini search.
 
-## Authentication and Gemini
+## Running with Docker
 
-- Store `CAMPUSMACROS_SESSION_SECRET` and `GEMINI_API_KEY` in the host’s secret settings. Set `CAMPUSMACROS_LLM_PROVIDER=gemini` to select Gemini explicitly. `CAMPUSMACROS_GEMINI_MODEL` can override the model. The provider also supports Vertex AI with `GOOGLE_CLOUD_PROJECT` and Application Default Credentials.
-- Serve the production API over HTTPS. Leave `CAMPUSMACROS_LOCAL_HTTP` unset. Set `CAMPUSMACROS_ORIGIN` to the public browser origin if a reverse proxy terminates HTTPS and browser requests include an Origin header.
-- Set `CAMPUSMACROS_SIGNUP_CODE` for an invite-only demo. Keep login and registration rate-limited at the host or gateway. Signed-in chat has a per-account limit of 20 requests per minute.
-- Apps send the CampusMacros session cookie issued by sign-in. The Gemini key stays on the server. A trusted server may still use `Authorization: Bearer <CAMPUSMACROS_CHAT_ACCESS_TOKEN>` to call chat. A chat draft from that server-to-server mode has no user-bound save token.
+```sh
+cd Backend
+cp .env.example .env   # add your keys
+docker compose up -d --build
+```
 
-## API contract
+This starts two containers that share one database volume. `api` serves the API on port 8000
+with gunicorn. `worker` refreshes menus and fills in missing nutrition every 15 minutes, so
+slow network calls never happen inside a user's request. To use PostgreSQL instead of SQLite,
+set `DATABASE_URL` and add a PostgreSQL driver to `requirements.txt`.
 
-The examples show essential response fields. Validation errors return `{"error":"…"}`. Menu and status routes are public. Saved plans and signed-in chat require a session.
+## API specification
 
-| Method and path | Request example | Response example |
-| --- | --- | --- |
-| `POST /v1/auth/register` | `{"name":"Sam","password":"a-private-passphrase","signup_code":"optional-invite"}` | `201` with `{"account":{"id":1,"name":"Sam"}}` and a session cookie |
-| `POST /v1/auth/login` | `{"name":"Sam","password":"a-private-passphrase"}` | `200` with `{"account":{"id":1,"name":"Sam"}}` and a session cookie |
-| `GET /v1/auth/session` | Read current session | `200` with `{"account":{"id":1,"name":"Sam"}}` or `{"account":null}` |
-| `DELETE /v1/auth/session` | Sign out | `200` with `{"account":null}` |
-| `GET /v1/status` | Read menu refresh state | `200` with `{"imported_at":"2026-12-03T12:00:00-05:00","note":null}` |
-| `GET /v1/halls` | `?date=2026-12-03` | `200` with `[{"id":"3","name":"North Star Dining Room","open_now":true}]` |
-| `GET /v1/halls/{hall_id}/menu` | `/v1/halls/3/menu?meal=dinner&date=2026-12-03` | `200` with `{"hall_id":"3","date":"2026-12-03","meal":"dinner","dishes":[{"id":"123","name":"Rice","macros":null,"source":null,"nutrition_status":"unavailable"}]}` |
-| `GET /v1/meal-plans` | List your plans | `200` with `[{"id":8,"name":"Dinner","date":"2026-12-03","items":[],"goals":null,"prompt":null}]` |
-| `GET /v1/meal-plans/{id}` | `/v1/meal-plans/8` | `200` with the saved plan or `404` if it cannot be found for this account |
-| `POST /v1/meal-plans` | `{"name":"Dinner","date":"2026-12-03","items":[{"menu_item_id":"123","portion":1}]}` | `201` with the saved plan, including ID, items, date, and macro totals |
-| `DELETE /v1/meal-plans/{id}` | `/v1/meal-plans/8` | `200` with `{"message":"Meal plan deleted successfully"}` or `404` |
-| `POST /v1/chat` | `{"message":"Find me dinner under 800 calories with at least 20 g protein."}` | `200` with `{"reply":"…","draft":null,"sources":[]}` or a populated draft when the planner finds a plate |
+All requests and responses are JSON. Errors look like `{"error": "Message"}`.
 
-Dates are Ithaca dates in `YYYY-MM-DD` format and default to today. Hall IDs and menu item IDs are strings in menu responses. Plate saves accept a menu item ID as a decimal string or integer. Menu nutrition states are `available`, `awaiting_lookup`, `pending_review`, `menu_category`, and `unavailable`. `macros` and `source` can be null. The API does not supply a numeric confidence score. Estimate ranges can be read from `macro_ranges`.
+Routes marked 🔒 need the header `Authorization: Bearer <session_token>`. Without a valid
+token they return `401`.
 
-To generate and save a plan in one API call, send `{"calorie_cap":800,"protein_minimum":20,"meal":"dinner","hall_id":"3"}` to `POST /v1/meal-plans`. If stored nutrition cannot satisfy the goals, it returns `422`. Names are unique within an account and duplicates return `409`.
+### Users
 
-Chat accepts up to eight recent `history` messages with `role` and `content`, plus numeric `goals`. A draft contains the date, goals, dishes, portions, and estimated totals. For a campus area, each matching entry in `draft.hall_options` has its own `plan.save_token`. A single plate has `draft.save_token`.
+#### `POST /api/register/`
+Request:
+```json
+{"username": "sam", "password": "a-long-password"}
+```
+Response `201`:
+```json
+{
+  "user": {"id": 1, "username": "sam"},
+  "session_token": "kJ3...",
+  "session_expiration": 1764885600,
+  "refresh_token": "p9Q..."
+}
+```
+Errors: `400` missing or invalid fields (password must be 8 to 128 characters), `409` username taken.
 
-Meal planning defaults to the remaining services for the requested day when a time is omitted. Explicit requests for right now only check services that are open. `calorie_cap` is a hard limit. `calorie_target` allows a 10% tolerance, and `protein_minimum` and `protein_maximum` together describe a target range. A draft with `target_fit: "closest"` falls outside an approximate target while respecting any hard limit.
+#### `POST /api/login/`
+Request and response are the same as register, with status `200`. Errors: `401` wrong username or password.
 
-To save exactly what chat showed, send `{"name":"Dinner","draft_token":"<save_token>","include_prompt":true}` to `POST /v1/meal-plans`. The token is tied to the account and lasts an hour. The backend saves the signed date, goals, portions, and totals. Omit `include_prompt` to keep the prompt out of the saved plan. Chat can return `400` for invalid input, `401` without authorization, `429` at the chat limit, `503` when the provider is unconfigured, or `502` on a provider error.
+#### `POST /api/session/`
+Gets new tokens when the session expires (sessions last 24 hours). Send the **refresh token** as
+`Authorization: Bearer <refresh_token>`.
+Response `200`: `{"session_token": "...", "session_expiration": 1764972000, "refresh_token": "..."}`.
+The old tokens stop working. Errors: `401`.
 
-## Menu refresh and nutrition review
+#### `POST /api/logout/`
+Send `Authorization: Bearer <session_token>`. Response `200`: `{"message": "Logged out."}`. Errors: `401`.
 
-Run `python sync_data.py menus --watch 15` as one separate worker per SQLite database, or schedule `python sync_data.py menus` every 15 minutes on the backend host. Both the worker and web service must use the same persistent instance directory. The worker retains previously imported menus on refresh failure. Read `GET /v1/status` to show the last successful refresh and any freshness note.
+### Dining halls
 
-Set `USDA_API_KEY` on the worker. Use `python review_nutrition.py prepare --limit 20 --watch 15` to cache USDA matches. Keep one worker per SQLite database.
+#### `GET /api/halls/?date=2026-12-03`
+`date` is optional and defaults to today in Ithaca. Response `200`:
+```json
+[
+  {
+    "id": 43,
+    "name": "Morrison Dining",
+    "campus_area": "north",
+    "location": "Toni Morrison Hall",
+    "open_now": true,
+    "hours_summary": "7:00 AM–10:30 AM, 11:00 AM–2:00 PM, 5:00 PM–8:30 PM"
+  }
+]
+```
+Errors: `400` invalid date.
 
-Run `python review_nutrition.py confirm path/to/references.json` to import researched nutrition. The JSON list contains entries with a menu `dish` name and two comparable `sources`. Each source has a `publisher`, HTTPS `url`, `reference` name, serving weight in `grams`, and a `macros` object containing `calories`, `protein`, `carbs`, and `fat`. Verify that the sources use independent data and describe a comparable preparation before importing. The command compares all four values per 100 g and caches a range only when they agree within 20% of their average or a small absolute tolerance. Menu and chat requests use the saved nutrition. Gemini handles conversation and retrieval.
+#### `GET /api/halls/<hall_id>/menu/?meal=dinner&date=2026-12-03`
+`meal` is `breakfast`, `lunch` (default) or `dinner`. Response `200`:
+```json
+{
+  "hall_id": 43,
+  "date": "2026-12-03",
+  "meal": "dinner",
+  "dishes": [
+    {
+      "id": 57,
+      "name": "Grilled Chicken Breast",
+      "station": "Grill",
+      "serving_description": "100 g",
+      "macros": {"calories": 165.0, "protein": 31.0, "carbs": 0.0, "fat": 3.6},
+      "source": "usda",
+      "source_name": "USDA FoodData Central: Chicken breast, grilled without sauce, skin not eaten"
+    }
+  ]
+}
+```
+`macros`, `serving_description` and `source` are `null` until the food's nutrition is found.
+Errors: `400` invalid meal or date, `404` dining hall not found.
 
-Inspect earlier web proposals with `python review_nutrition.py pending` and record a decision using `python review_nutrition.py review <dish-id> approved` or `rejected`.
+### Foods
+
+#### `GET /api/foods/<food_id>/`
+Response `200`: one food, in the same shape as a dish without `station`. Errors: `404`.
+
+#### 🔒 `POST /api/foods/lookup/`
+Finds a food's nutrition. The first lookup of a new food may take a few seconds while USDA and
+the web are searched.
+
+Request:
+```json
+{"name": "fried vegan tenders"}
+```
+Response `200`:
+```json
+{
+  "id": 34,
+  "name": "fried vegan tenders",
+  "serving_description": "3 pieces (85 g)",
+  "macros": {"calories": 190.0, "protein": 13.0, "carbs": 15.0, "fat": 9.0},
+  "source": "ai",
+  "source_name": "Web search: gardein.com"
+}
+```
+Errors: `400` empty name, `404` no reliable data found, `502` Gemini unavailable.
+
+### Meal plans
+
+#### 🔒 `GET /api/meal-plans/`
+Your meal plans, newest first. Response `200`: a list of meal plans (see below).
+
+#### 🔒 `GET /api/meal-plans/<plan_id>/`
+Response `200`:
+```json
+{
+  "id": 8,
+  "name": "North dinner",
+  "date": "2026-12-03",
+  "items": [
+    {
+      "food_id": 57,
+      "name": "Grilled Chicken Breast",
+      "servings": 1.5,
+      "serving_description": "100 g",
+      "macros": {"calories": 247.5, "protein": 46.5, "carbs": 0.0, "fat": 5.4}
+    }
+  ],
+  "totals": {"calories": 248, "protein": 47, "carbs": 0, "fat": 5}
+}
+```
+Errors: `404` if the plan doesn't exist or belongs to another user.
+
+#### 🔒 `POST /api/meal-plans/`
+Request (`date` is optional; `servings` is 0.5, 1, 1.5 or 2 and defaults to 1):
+```json
+{
+  "name": "North dinner",
+  "date": "2026-12-03",
+  "items": [{"food_id": 57, "servings": 1.5}]
+}
+```
+Response `201`: the saved meal plan. Errors: `400` invalid fields, `404` unknown `food_id`,
+`409` you already have a plan with that name.
+
+#### 🔒 `DELETE /api/meal-plans/<plan_id>/`
+Response `200`: the deleted meal plan. Errors: `404`.
+
+### Chatbot
+
+#### 🔒 `POST /api/chat/`
+`history` is optional and holds up to 10 earlier messages, oldest first.
+```json
+{
+  "message": "~800 calorie dinner on north campus",
+  "history": [
+    {"role": "user", "content": "Hi!"},
+    {"role": "assistant", "content": "Hi! How can I help with dining today?"}
+  ]
+}
+```
+Response `200`:
+```json
+{
+  "reply": "Here's an ~800 calorie dinner at each North Campus dining hall: ...",
+  "meal_plans": [
+    {
+      "hall": "Morrison Dining",
+      "meal": "dinner",
+      "date": "2026-12-03",
+      "items": [{"food_id": 57, "name": "Grilled Chicken Breast", "servings": 2, "serving_description": "100 g", "macros": {"calories": 330.0, "protein": 62.0, "carbs": 0.0, "fat": 7.2}}],
+      "totals": {"calories": 795, "protein": 70, "carbs": 80, "fat": 20}
+    }
+  ]
+}
+```
+To save a suggested meal, send its `items` (`food_id` and `servings`) to `POST /api/meal-plans/`.
+Errors: `400` invalid message or history, `429` more than 20 messages a minute,
+`502` Gemini unavailable or not configured.

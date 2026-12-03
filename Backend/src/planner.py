@@ -1,167 +1,37 @@
-"""Build meals from known nutrition and save the original serving estimates."""
+"""Picks dishes from one dining hall's menu that add up close to a calorie goal."""
 
 from itertools import combinations, product
 
-from dining import MACROS, dish_payload, menu_items
-
-
-PORTIONS = (0.5, 1.0, 1.5, 2.0)
-PLANNING_PERIODS = ("breakfast", "lunch", "dinner")
+SERVING_OPTIONS = (0.5, 1, 1.5, 2)
+MAX_DISHES = 3
+# Only the 12 most protein-dense dishes are tried. That is about 15,000 plates,
+# which takes a fraction of a second. Trying every dish on a 100-item menu would not.
 MAX_CANDIDATES = 12
-MAX_DISHES_PER_MEAL = 3
-CALORIE_BAND_SIZE = 50
-CALORIE_TARGET_TOLERANCE = 0.10
 
 
-def snapshot(items, day):
-    totals = dict.fromkeys(MACROS, 0.0)
-    missing = 0
-    rows = []
-    for item, portion in items:
-        dish = dish_payload(item)
-        rows.append({"dish": dish, "portion": portion})
-        if dish["macros"] is None:
-            missing += 1
-            continue
-        for macro in MACROS:
-            totals[macro] += dish["macros"][macro] * portion
-    return {
-        "date": day,
-        "items": rows,
-        "macros": {key: round(value, 2) for key, value in totals.items()},
-        "missing_nutrition_count": missing,
-    }
-
-
-def target_distance(calories, protein, goals):
-    distance = 0
-    calorie_target = goals.get("calorie_target")
-    if calorie_target is not None:
-        difference = abs(calories - calorie_target) / calorie_target
-        distance += max(0, difference - CALORIE_TARGET_TOLERANCE)
-    protein_max = goals.get("protein_maximum")
-    if protein_max is not None:
-        protein_min = goals.get("protein_minimum", 0)
-        distance += max(protein_min - protein, protein - protein_max, 0) / max(protein_max, 1)
-    return distance
-
-
-def _score(values, goals):
-    calories, protein, carbs, fat, estimated_calories, estimated_protein = values
-    outside = target_distance(estimated_calories, estimated_protein, goals)
-    distance = 0
-    if "calorie_target" in goals:
-        distance += abs(estimated_calories - goals["calorie_target"]) / goals["calorie_target"]
-    if "protein_maximum" in goals:
-        low = goals.get("protein_minimum", 0)
-        high = goals["protein_maximum"]
-        distance += abs(estimated_protein - (low + high) / 2) / max(high, 1)
-    for name, value in (("carbs_target", carbs), ("fat_target", fat)):
-        target = goals.get(name)
-        if target is not None:
-            distance += abs(value - target) / max(target, 1)
-    return outside, distance, -protein, calories
-
-
-def _candidate_rank(option):
-    item, values = option
-    calories, protein = values[:2]
-    protein_per_calorie = protein / max(calories, 1)
-    return -protein_per_calorie, item.id
-
-
-def _options(menu, cap):
-    options = []
-    for item in menu_items(menu):
-        payload = dish_payload(item)
-        macros = payload["macros"]
-        if macros is None or macros["calories"] <= 0:
-            continue
-        ranges = payload["macro_ranges"]
-        values = (
-            ranges.get("calories", {}).get("high", macros["calories"]),
-            ranges.get("protein", {}).get("low", macros["protein"]),
-            macros["carbs"],
-            macros["fat"],
-            macros["calories"],
-            macros["protein"],
-        )
-        if values[0] * 0.5 <= cap:
-            options.append((item, values))
-    # Keep the enumeration bounded for dining rooms with hundreds of entries.
-    options.sort(key=_candidate_rank)
-    candidates = []
-    seen_dishes = set()
-    for item, values in options:
-        if item.dish_id not in seen_dishes:
-            candidates.append((item, values))
-            seen_dishes.add(item.dish_id)
-        if len(candidates) == MAX_CANDIDATES:
-            break
-    largest_meal = min(MAX_DISHES_PER_MEAL, len(candidates))
-    for size in range(1, largest_meal + 1):
-        for selected in combinations(candidates, size):
-            for portions in product(PORTIONS, repeat=size):
-                totals = [0.0] * len(selected[0][1])
-                plate = []
-                for (item, values), portion in zip(selected, portions):
-                    plate.append((item, portion))
-                    for index in range(len(values)):
-                        totals[index] += values[index] * portion
-                if totals[0] <= cap:
-                    yield totals, plate
-
-
-def choose_plan(menus, goals, full_day=False):
-    cap = goals.get("calorie_cap", 10000)
-    minimum = goals.get("protein_minimum", 0)
-    if full_day:
-        groups = [_full_day_options(menus, cap, goals)]
-    else:
-        groups = [_options(menu, cap) for menu in menus]
+def plan_meal(foods, calories, min_protein=0, stay_under=False):
+    """
+    Returns the best plate as a list of (food, servings) pairs, or None if nothing works.
+    The best plate has enough protein and is the closest to the calorie goal.
+    When `stay_under` is True, plates above the goal are not allowed.
+    """
+    candidates = [food for food in foods if food.calories]
+    candidates.sort(key=lambda food: food.protein / food.calories, reverse=True)
+    candidates = candidates[:MAX_CANDIDATES]
 
     best_plate = None
-    best_score = None
-    for options in groups:
-        for values, plate in options:
-            if "protein_maximum" not in goals and values[1] < minimum:
-                continue
-            score = _score(values, goals)
-            if best_score is None or score < best_score:
-                best_score = score
-                best_plate = plate
-    return best_plate
-
-
-def _full_day_options(menus, cap, goals):
-    # Keep one option per 50-calorie band to leave room for later meals.
-    day_options = [([0.0] * 6, [])]
-    for period in PLANNING_PERIODS:
-        meal_options = {}
-        for menu in menus:
-            if menu.meal_period != period:
-                continue
-            for values, items in _options(menu, cap):
-                key = _day_band(values, goals)
-                existing = meal_options.get(key)
-                if existing is None or values[1] > existing[0][1]:
-                    meal_options[key] = (values, items)
-        expanded = {}
-        for running, plate in day_options:
-            for values, items in meal_options.values():
-                combined = [a + b for a, b in zip(running, values)]
-                if combined[0] > cap:
+    best_difference = None
+    for dish_count in range(1, MAX_DISHES + 1):
+        for dishes in combinations(candidates, dish_count):
+            for servings in product(SERVING_OPTIONS, repeat=dish_count):
+                total_calories = sum(food.calories * amount for food, amount in zip(dishes, servings))
+                total_protein = sum(food.protein * amount for food, amount in zip(dishes, servings))
+                if total_protein < min_protein:
                     continue
-                key = _day_band(combined, goals)
-                existing = expanded.get(key)
-                if existing is None or combined[1] > existing[0][1]:
-                    expanded[key] = (combined, plate + items)
-        day_options = list(expanded.values())
-    return day_options
-
-
-def _day_band(values, goals):
-    calories = int(values[0] // CALORIE_BAND_SIZE)
-    if "protein_maximum" in goals:
-        return calories, int(values[5] // 5)
-    return calories
+                if stay_under and total_calories > calories:
+                    continue
+                difference = abs(total_calories - calories)
+                if best_difference is None or difference < best_difference:
+                    best_plate = list(zip(dishes, servings))
+                    best_difference = difference
+    return best_plate

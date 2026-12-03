@@ -84,6 +84,7 @@ def search_usda(name):
     # "Chicken breast, grilled without sauce". A result matches when its description has every
     # word the user typed and the part before the first comma has no new words. That way
     # "Chicken breast sandwich, grilled" does not match "grilled chicken breast".
+    # Branded products come last because their labels vary a lot from the typical food.
     wanted = set(words(name))
     matches = []
     for result in response.json().get("foods", []):
@@ -91,10 +92,11 @@ def search_usda(name):
         description_words = set(words(description))
         food_words = set(words(description.split(",")[0]))
         if wanted.issubset(description_words) and food_words.issubset(wanted):
-            matches.append((len(description_words - wanted), result))
-    matches.sort(key=lambda match: match[0])
+            is_branded = result.get("dataType") == "Branded"
+            matches.append((is_branded, len(description_words - wanted), result))
+    matches.sort(key=lambda match: (match[0], match[1]))
 
-    for _, result in matches:
+    for _, _, result in matches:
         nutrition = read_usda_nutrients(result)
         if nutrition is not None:
             return nutrition

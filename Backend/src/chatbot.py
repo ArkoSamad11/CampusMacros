@@ -26,9 +26,20 @@ Campus areas are north, west and central. Pass an empty string for a campus area
 user did not mention. An empty date means today. If the user does not name a meal, pick the next
 meal based on the current time.
 
+Follow-up messages usually change one detail of the previous request. For example, after
+"~800 calorie dinner on North Campus", the message "what about West Campus?" means an ~800 calorie
+dinner on West Campus. Keep the earlier calorie goal, protein goal, meal and date unless the user
+changes them.
+
 Only recommend dishes that a tool returned, and use the totals the tool calculated. If a tool
-returns an error, explain it plainly. Do not give medical or allergy advice. Keep answers short
-and use plain text instead of Markdown tables."""
+returns an error, explain it plainly. Do not give medical or allergy advice.
+
+How to write replies:
+- Keep them short: one sentence, then a few bullet lines starting with "• ".
+- The app shows every build_meal plan as a card with its dishes, so do not list the dishes again.
+  Give one line per dining hall with its total calories and protein, and name halls with no match.
+- Use plain text. You may bold a hall or food name with **double asterisks**, but do not use
+  headings, tables or numbered lists."""
 
 
 def answer(message, history):

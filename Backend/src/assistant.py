@@ -11,7 +11,6 @@ from nutrition import _is_menu_category, _matching_words
 from nutrition_review import confirmed_sources
 from planner import PLANNING_PERIODS, choose_plan, snapshot, target_distance
 import gemini_client
-import openai_client
 
 
 meal_choices = PLANNING_PERIODS + ("now", "upcoming", "full_day")
@@ -32,10 +31,6 @@ def llm_provider():
     if provider == "gemini":
         if gemini_key or gemini_client.vertex_configured():
             return gemini_client, gemini_key or None
-    elif provider == "openai":
-        key = os.environ.get("OPENAI_API_KEY", "").strip()
-        if key:
-            return openai_client, key
     raise ProviderError("The dining assistant is unavailable because its server provider is not configured.")
 
 

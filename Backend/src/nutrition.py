@@ -1,0 +1,138 @@
+"""
+Finds calories and macros for a food in three steps:
+1. our own database, where every earlier lookup is saved
+2. USDA FoodData Central
+3. a Gemini web search, used only when USDA has no match
+"""
+
+import os
+import re
+
+import requests
+
+import gemini
+from db import Food, db
+
+USDA_SEARCH_URL = "https://api.nal.usda.gov/fdc/v1/foods/search"
+USDA_DATA_TYPES = ["Foundation", "SR Legacy", "Survey (FNDDS)", "Branded"]
+# USDA nutrient IDs. Foundation foods report energy under 2047 or 2048 instead of 1008.
+USDA_NUTRIENTS = {1008: "calories", 2047: "calories", 2048: "calories", 1003: "protein", 1005: "carbs", 1004: "fat"}
+
+
+def words(text):
+    return re.findall(r"[a-z0-9]+", text.lower())
+
+
+def food_key(name):
+    """
+    Turns a food name into a lookup key that ignores case, punctuation and word order,
+    so "Fried Vegan Tenders" and "vegan tenders, fried" are saved as the same food.
+    """
+    return " ".join(sorted(words(name)))
+
+
+def look_up_food(name):
+    """
+    Returns the Food for `name`, searching for its nutrition the first time it is asked for.
+    Raises gemini.GeminiError if the web search is needed but Gemini can't be reached.
+    """
+    key = food_key(name)
+    food = Food.query.filter_by(key=key).first()
+    if food is None:
+        food = Food(name=name.strip(), key=key)
+        db.session.add(food)
+        db.session.commit()
+    if not food.checked:
+        add_nutrition(food)
+    return food
+
+
+def add_nutrition(food):
+    try:
+        nutrition = search_usda(food.name)
+    except requests.RequestException:
+        nutrition = None  # USDA is down, so try the web search instead
+
+    if nutrition is None:
+        nutrition = gemini.search_nutrition(food.name)
+        if nutrition is not None and not is_believable(nutrition):
+            nutrition = None
+
+    if nutrition is not None:
+        food.serving = nutrition["serving"]
+        food.calories = nutrition["calories"]
+        food.protein = nutrition["protein"]
+        food.carbs = nutrition["carbs"]
+        food.fat = nutrition["fat"]
+        food.source = nutrition["source"]
+        food.source_name = nutrition["source_name"]
+    food.checked = True
+    db.session.commit()
+
+
+def search_usda(name):
+    """Returns nutrition per 100 g for the closest USDA match, or None if nothing matches."""
+    response = requests.post(
+        USDA_SEARCH_URL,
+        params={"api_key": os.environ.get("USDA_API_KEY") or "DEMO_KEY"},
+        json={"query": name, "dataType": USDA_DATA_TYPES, "pageSize": 25},
+        timeout=15,
+    )
+    response.raise_for_status()
+
+    # USDA descriptions name the food first and add details after commas, like
+    # "Chicken breast, grilled without sauce". A result matches when its description has every
+    # word the user typed and the part before the first comma has no new words. That way
+    # "Chicken breast sandwich, grilled" does not match "grilled chicken breast".
+    # Branded products come last because their labels vary a lot from the typical food.
+    wanted = set(words(name))
+    matches = []
+    for result in response.json().get("foods", []):
+        description = result.get("description", "")
+        description_words = set(words(description))
+        food_words = set(words(description.split(",")[0]))
+        if wanted.issubset(description_words) and food_words.issubset(wanted):
+            is_branded = result.get("dataType") == "Branded"
+            matches.append((is_branded, len(description_words - wanted), result))
+    matches.sort(key=lambda match: (match[0], match[1]))
+
+    for _, _, result in matches:
+        nutrition = read_usda_nutrients(result)
+        if nutrition is not None:
+            return nutrition
+    return None
+
+
+def read_usda_nutrients(result):
+    values = {}
+    for nutrient in result.get("foodNutrients", []):
+        macro = USDA_NUTRIENTS.get(nutrient.get("nutrientId"))
+        amount = nutrient.get("value")
+        if macro is None or macro in values or not isinstance(amount, (int, float)):
+            continue
+        if macro == "calories" and nutrient.get("unitName") != "KCAL":
+            continue
+        values[macro] = amount
+
+    if len(values) < 4:
+        return None
+    values["serving"] = "100 g"
+    values["source"] = "usda"
+    values["source_name"] = "USDA FoodData Central: " + result["description"]
+    return values
+
+
+def is_believable(nutrition):
+    """
+    Checks numbers from a web search before we save them. Protein and carbs have 4 calories
+    per gram and fat has 9, so the macros should roughly add up to the calories.
+    """
+    if not isinstance(nutrition.get("serving"), str) or not nutrition["serving"].strip():
+        return False
+    for macro in ("calories", "protein", "carbs", "fat"):
+        value = nutrition.get(macro)
+        if not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0:
+            return False
+    calories_from_macros = 4 * nutrition["protein"] + 4 * nutrition["carbs"] + 9 * nutrition["fat"]
+    allowed_difference = max(40, 0.25 * nutrition["calories"])
+    return abs(nutrition["calories"] - calories_from_macros) <= allowed_difference

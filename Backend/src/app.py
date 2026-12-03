@@ -1,121 +1,291 @@
-import json
-from flask import Flask, request
-from db import db, Dish, Menuitem, Mealplan
-from seed import seed_database
+import os
+import time
+
+from flask import Flask, jsonify, request
+
+import auth
+import chatbot
+import gemini
+from db import DiningHall, Food, MealPlan, MealPlanItem, Menu, User, db
+from nutrition import look_up_food
+from planner import SERVING_OPTIONS
+from utils import parse_date
 
 app = Flask(__name__)
-app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///campusmacros.db"
-app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+db_filename = "campusmacros.db"
+
+app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get("DATABASE_URL", f"sqlite:///{db_filename}")
+app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
 
 db.init_app(app)
 with app.app_context():
     db.create_all()
-    seed_database()
+
+MEALS = ("breakfast", "lunch", "dinner")
+CHATS_PER_MINUTE = 20
+MAX_HISTORY = 10
 
 
-# Generalized response formats
 def success_response(data, code=200):
-    return json.dumps(data), code
+    return jsonify(data), code
 
 
 def failure_response(message, code=404):
-    return json.dumps({"error": message}), code
+    return jsonify({"error": message}), code
 
 
-@app.route("/api/dishes/", methods=["GET"])
-def get_all_dishes():
-    dishes = db.session.scalars(db.select(Dish)).all()
-
-    return success_response({"dishes": [dish.serialize() for dish in dishes]})
-
-
-@app.route("/api/dishes/<int:dish_id>/", methods=["GET"])
-def get_dish_by_id(dish_id):
-    dish = db.session.get(Dish, dish_id)
-
-    if dish is None:
-        return failure_response("Dish not found")
-
-    return success_response(dish.serialize())
+def read_body():
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return {}
+    return body
 
 
-@app.route("/api/mealplans/", methods=["GET"])
-def get_all_mealplans():
-    mealplans = db.session.scalars(db.select(Mealplan)).all()
-
-    return success_response({"mealplans": [plan.serialize() for plan in mealplans]})
+# -- USERS -----------------------------------------------------------------
 
 
-@app.route("/api/mealplans/<int:plan_id>/", methods=["GET"])
-def get_mealplan_by_id(plan_id):
-    plan = db.session.get(Mealplan, plan_id)
+@app.route("/api/register/", methods=["POST"])
+def register():
+    body = read_body()
+    username = body.get("username")
+    password = body.get("password")
+    if not isinstance(username, str) or not username.strip() or not isinstance(password, str):
+        return failure_response("Send a username and password.", 400)
+    if len(username) > 40 or not 8 <= len(password) <= 128:
+        return failure_response("Use a username up to 40 characters and a password of 8 to 128 characters.", 400)
 
+    username = username.strip().lower()
+    if User.query.filter_by(username=username).first() is not None:
+        return failure_response("That username is taken.", 409)
+
+    user = User(username=username, password_digest=auth.hash_password(password))
+    db.session.add(user)
+    db.session.commit()
+    session = auth.start_session(user)
+    return success_response({"user": user.serialize(), **session.serialize()}, 201)
+
+
+@app.route("/api/login/", methods=["POST"])
+def login():
+    body = read_body()
+    username = body.get("username")
+    password = body.get("password")
+    if not isinstance(username, str) or not isinstance(password, str):
+        return failure_response("Send a username and password.", 400)
+
+    user = User.query.filter_by(username=username.strip().lower()).first()
+    if user is None or not auth.password_matches(user, password):
+        return failure_response("Incorrect username or password.", 401)
+    session = auth.start_session(user)
+    return success_response({"user": user.serialize(), **session.serialize()})
+
+
+@app.route("/api/session/", methods=["POST"])
+def refresh_session():
+    refresh_token = auth.bearer_token()
+    session = auth.renew_session(refresh_token) if refresh_token else None
+    if session is None:
+        return failure_response("Invalid refresh token. Please log in again.", 401)
+    return success_response(session.serialize())
+
+
+@app.route("/api/logout/", methods=["POST"])
+def logout():
+    session_token = auth.bearer_token()
+    if not session_token or not auth.end_session(session_token):
+        return failure_response("Invalid session token.", 401)
+    return success_response({"message": "Logged out."})
+
+
+# -- DINING HALLS ------------------------------------------------------------
+
+
+@app.route("/api/halls/", methods=["GET"])
+def get_halls():
+    try:
+        date = parse_date(request.args.get("date"))
+    except ValueError:
+        return failure_response("Use a YYYY-MM-DD date.", 400)
+    halls = DiningHall.query.order_by(DiningHall.name).all()
+    return success_response([hall.serialize(date) for hall in halls])
+
+
+@app.route("/api/halls/<int:hall_id>/menu/", methods=["GET"])
+def get_menu(hall_id):
+    meal = request.args.get("meal", "lunch")
+    if meal not in MEALS:
+        return failure_response("The meal must be breakfast, lunch or dinner.", 400)
+    try:
+        date = parse_date(request.args.get("date"))
+    except ValueError:
+        return failure_response("Use a YYYY-MM-DD date.", 400)
+    hall = db.session.get(DiningHall, hall_id)
+    if hall is None:
+        return failure_response("Dining hall not found.")
+
+    menus = Menu.query.filter_by(hall_id=hall_id, date=date, meal=meal).order_by(Menu.start_time).all()
+    dishes = []
+    for menu in menus:
+        for item in menu.items:
+            dishes.append(item.serialize())
+    return success_response({"hall_id": hall_id, "date": date, "meal": meal, "dishes": dishes})
+
+
+# -- FOODS ---------------------------------------------------------------------
+
+
+@app.route("/api/foods/<int:food_id>/", methods=["GET"])
+def get_food(food_id):
+    food = db.session.get(Food, food_id)
+    if food is None:
+        return failure_response("Food not found.")
+    return success_response(food.serialize())
+
+
+@app.route("/api/foods/lookup/", methods=["POST"])
+def lookup_food():
+    user = auth.current_user()
+    if user is None:
+        return failure_response("Log in to look up foods.", 401)
+    name = read_body().get("name")
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 100:
+        return failure_response("Send a food name of 1 to 100 characters.", 400)
+
+    try:
+        food = look_up_food(name)
+    except gemini.GeminiError as error:
+        return failure_response(str(error), 502)
+    if food.calories is None:
+        return failure_response(f"No reliable nutrition data was found for {name}.")
+    return success_response(food.serialize())
+
+
+# -- MEAL PLANS ----------------------------------------------------------------
+
+
+@app.route("/api/meal-plans/", methods=["GET"])
+def get_meal_plans():
+    user = auth.current_user()
+    if user is None:
+        return failure_response("Log in to see your meal plans.", 401)
+    plans = MealPlan.query.filter_by(user_id=user.id).order_by(MealPlan.id.desc()).all()
+    return success_response([plan.serialize() for plan in plans])
+
+
+@app.route("/api/meal-plans/<int:plan_id>/", methods=["GET"])
+def get_meal_plan(plan_id):
+    user = auth.current_user()
+    if user is None:
+        return failure_response("Log in to see your meal plans.", 401)
+    plan = MealPlan.query.filter_by(id=plan_id, user_id=user.id).first()
     if plan is None:
-        return failure_response("Meal plan not found")
-
+        return failure_response("Meal plan not found.")
     return success_response(plan.serialize())
 
 
-@app.route("/api/mealplans/", methods=["POST"])
-def create_mealplan():
-    body = request.get_json(silent=True)
-
-    if not isinstance(body, dict):
-        return failure_response("Invalid JSON body", 400)
-
+@app.route("/api/meal-plans/", methods=["POST"])
+def create_meal_plan():
+    user = auth.current_user()
+    if user is None:
+        return failure_response("Log in to save meal plans.", 401)
+    body = read_body()
     name = body.get("name")
-    description = body.get("description", "")
-    menuitem_ids = body.get("menuitem_ids", [])
+    items = body.get("items")
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80:
+        return failure_response("Send a name of 1 to 80 characters.", 400)
+    if not isinstance(items, list) or not 1 <= len(items) <= 20:
+        return failure_response("Send a list of 1 to 20 items.", 400)
+    try:
+        date = parse_date(body.get("date"))
+    except ValueError:
+        return failure_response("Use a YYYY-MM-DD date.", 400)
 
-    if not isinstance(name, str) or not name.strip():
-        return failure_response("Name is required", 400)
+    name = name.strip()
+    if MealPlan.query.filter_by(user_id=user.id, name=name).first() is not None:
+        return failure_response("You already have a meal plan with that name.", 409)
 
-    if not isinstance(description, str):
-        return failure_response("Description must be a string", 400)
-
-    if not isinstance(menuitem_ids, list) or any(
-        type(item_id) is not int for item_id in menuitem_ids
-    ):
-        return failure_response("Invalid menu item IDs", 400)
-
-    existing = db.session.scalar(db.select(Mealplan).filter_by(name=name))
-
-    if existing is not None:
-        return failure_response("Meal plan already exists", 409)
-
-    menuitems = []
-
-    for item_id in menuitem_ids:
-        item = db.session.get(Menuitem, item_id)
-
-        if item is None:
-            return failure_response(f"Menu item {item_id} not found", 404)
-
-        if item not in menuitems:
-            menuitems.append(item)
-
-    plan = Mealplan(name=name, description=description)
-
-    plan.menuitems = menuitems
+    plan = MealPlan(user_id=user.id, name=name, date=date)
+    for item in items:
+        if not isinstance(item, dict):
+            return failure_response("Each item needs a food_id and servings.", 400)
+        food_id = item.get("food_id")
+        servings = item.get("servings", 1)
+        if type(food_id) is not int or db.session.get(Food, food_id) is None:
+            return failure_response(f"Food {food_id} not found.")
+        if type(servings) not in (int, float) or servings not in SERVING_OPTIONS:
+            return failure_response("Servings must be 0.5, 1, 1.5 or 2.", 400)
+        plan.items.append(MealPlanItem(food_id=food_id, servings=servings))
 
     db.session.add(plan)
     db.session.commit()
-
     return success_response(plan.serialize(), 201)
 
 
-@app.route("/api/mealplans/<int:plan_id>/", methods=["DELETE"])
-def delete_mealplan(plan_id):
-    plan = db.session.get(Mealplan, plan_id)
-
+@app.route("/api/meal-plans/<int:plan_id>/", methods=["DELETE"])
+def delete_meal_plan(plan_id):
+    user = auth.current_user()
+    if user is None:
+        return failure_response("Log in to delete meal plans.", 401)
+    plan = MealPlan.query.filter_by(id=plan_id, user_id=user.id).first()
     if plan is None:
-        return failure_response("Meal plan not found")
-
+        return failure_response("Meal plan not found.")
+    deleted = plan.serialize()
     db.session.delete(plan)
     db.session.commit()
+    return success_response(deleted)
 
-    return success_response({"message": "Meal plan deleted successfully"})
+
+# -- CHATBOT -------------------------------------------------------------------
+
+
+def is_valid_history(history):
+    if not isinstance(history, list) or len(history) > MAX_HISTORY:
+        return False
+    for message in history:
+        if not isinstance(message, dict) or message.get("role") not in ("user", "assistant"):
+            return False
+        content = message.get("content")
+        if not isinstance(content, str) or not 1 <= len(content) <= 4000:
+            return False
+    return True
+
+
+def use_chat_quota(user):
+    """Allows each user CHATS_PER_MINUTE messages per minute so one account can't use up our Gemini quota."""
+    minute = int(time.time() // 60)
+    if user.chat_minute != minute:
+        user.chat_minute = minute
+        user.chat_count = 0
+    if user.chat_count >= CHATS_PER_MINUTE:
+        return False
+    user.chat_count += 1
+    db.session.commit()
+    return True
+
+
+@app.route("/api/chat/", methods=["POST"])
+def chat():
+    user = auth.current_user()
+    if user is None:
+        return failure_response("Log in to use the chatbot.", 401)
+    body = read_body()
+    message = body.get("message")
+    history = body.get("history", [])
+    if not isinstance(message, str) or not 1 <= len(message.strip()) <= 1000:
+        return failure_response("Send a message of 1 to 1000 characters.", 400)
+    if not is_valid_history(history):
+        return failure_response(
+            f"History must be a list of up to {MAX_HISTORY} messages with a role of user or assistant.", 400
+        )
+    if not use_chat_quota(user):
+        return failure_response("You're sending messages too quickly. Try again in a minute.", 429)
+
+    try:
+        reply, meal_plans = chatbot.answer(message.strip(), history)
+    except gemini.GeminiError as error:
+        return failure_response(str(error), 502)
+    return success_response({"reply": reply, "meal_plans": meal_plans})
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run(host="127.0.0.1", port=8000, debug=True)

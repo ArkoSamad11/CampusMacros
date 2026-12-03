@@ -2,10 +2,14 @@
 
 import os
 from hmac import compare_digest
+from time import time
 
 from flask import jsonify, request
 
+from api_v1 import current_account, sign_plan_draft
 from assistant import cleaned_goals, llm_provider, run_assistant
+from db import Account, db
+from dining import menu_sync_status
 from llm_common import ProviderError
 
 
@@ -28,13 +32,26 @@ def validated_history(history):
     return messages
 
 
+def reserve_chat(account_id):
+    minute = int(time()) // 60
+    same_minute = Account.chat_window == minute
+    updated = Account.query.filter_by(id=account_id).filter(
+        db.or_(Account.chat_window != minute, Account.chat_count < 20)
+    ).update({
+        Account.chat_window: minute,
+        Account.chat_count: db.case((same_minute, Account.chat_count + 1), else_=1),
+    }, synchronize_session=False)
+    db.session.commit()
+    return updated == 1
+
+
 def chat():
-    token = os.environ.get("CAMPUSMACROS_CHAT_ACCESS_TOKEN")
-    if not token:
-        return jsonify(error="The dining assistant API is disabled on this server."), 503
-    auth = request.headers.get("Authorization", "").encode("utf-8")
-    if not compare_digest(auth, ("Bearer " + token).encode("utf-8")):
-        return jsonify(error="Valid assistant API authorization is required."), 401
+    account = current_account()
+    if account is None:
+        token = os.environ.get("CAMPUSMACROS_CHAT_ACCESS_TOKEN")
+        auth = request.headers.get("Authorization", "").encode("utf-8")
+        if not token or not compare_digest(auth, ("Bearer " + token).encode("utf-8")):
+            return jsonify(error="Sign in to chat."), 401
 
     body = request.get_json(silent=True)
     if not isinstance(body, dict) or not isinstance(body.get("message"), str):
@@ -54,8 +71,18 @@ def chat():
         connection = llm_provider()
     except ProviderError as exc:
         return jsonify(error=str(exc)), 503
+    account_id = account.id if account else None
+    if account_id is not None and not reserve_chat(account_id):
+        return jsonify(error="Chat limit reached. Try again in a minute."), 429
     try:
-        reply, draft, sources = run_assistant(message, goals, history, connection)
+        reply, draft, sources = run_assistant(message, goals, history, connection, feed_status=menu_sync_status())
     except ProviderError as exc:
         return jsonify(error=str(exc)), 502
+    if account_id is not None and draft:
+        if "items" in draft:
+            draft["save_token"] = sign_plan_draft(draft, account_id, message)
+        for option in draft.get("hall_options", []):
+            plan = option.get("plan")
+            if plan:
+                plan["save_token"] = sign_plan_draft(plan, account_id, message)
     return jsonify(reply=reply, draft=draft, sources=sources)

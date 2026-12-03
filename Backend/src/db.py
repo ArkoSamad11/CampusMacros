@@ -49,6 +49,7 @@ class Mealplan(db.Model):
     description = db.Column(db.String, nullable = False)
     name = db.Column(db.String, nullable = False, unique = True)
     prompt = db.Column(db.String)
+    owner = db.relationship("PlanOwner", back_populates="plan", uselist=False, cascade="all, delete-orphan")
     goals = db.Column(db.String)  # JSON text with the goals used to build the plan
     snapshot = db.Column(db.String)  # JSON text with the saved portions and totals
     menuitems = db.relationship("Menuitem", secondary=list_entry, back_populates="mealplans",)
@@ -213,3 +214,32 @@ class NutritionReview(db.Model):
     estimate = db.Column(db.String)  # JSON with the source, serving size, and macro ranges.
     created_at = db.Column(db.Integer, nullable=False)
     reviewed_at = db.Column(db.Integer)
+
+
+class Account(db.Model):
+    __tablename__ = "accounts"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String, nullable=False)
+    login_name = db.Column(db.String, nullable=False, unique=True)
+    password_hash = db.Column(db.String, nullable=False)
+    chat_window = db.Column(db.Integer, nullable=False, default=0)
+    chat_count = db.Column(db.Integer, nullable=False, default=0)
+
+
+class PlanOwner(db.Model):
+    __tablename__ = "plan_owners"
+    __table_args__ = (db.UniqueConstraint("account_id", "name"),)
+
+    plan_id = db.Column(db.Integer, db.ForeignKey("mealplans.id"), primary_key=True)
+    account_id = db.Column(db.Integer, db.ForeignKey("accounts.id"), nullable=False)
+    name = db.Column(db.String, nullable=False)
+    plan = db.relationship("Mealplan", back_populates="owner")
+
+
+class MenuSync(db.Model):
+    __tablename__ = "menu_sync"
+
+    id = db.Column(db.Integer, primary_key=True)
+    last_success = db.Column(db.Integer)
+    last_failure = db.Column(db.Integer)

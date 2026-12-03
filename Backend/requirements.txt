@@ -14,3 +14,4 @@ Werkzeug==2.2.2
 
 # Vertex AI service-account authentication.
 google-auth[requests]>=2.38,<3
+gunicorn==27.0.1; platform_system != "Windows"

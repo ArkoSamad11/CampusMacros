@@ -1,8 +1,10 @@
 """Look up comparable USDA foods without inventing missing nutrition."""
 
+import json
 import math
 import re
 import time
+from zipfile import ZipFile
 
 import requests
 
@@ -17,9 +19,18 @@ MACRO_IDS = {1003: "protein", 1005: "carbs", 1004: "fat"}
 ENERGY_IDS = (1008, 2048, 2047)
 MENU_CATEGORY_WORDS = (
     {"salad", "bar"},
+    {"fruit", "yogurt", "bar"},
+    {"bowl", "toppings"},
     {"hot", "beverages"},
     {"cold", "beverages"},
+    {"hot", "cold", "beverage"},
+    {"beverage", "bar"},
     {"continental", "breakfast"},
+    {"whole", "fruit", "fresh"},
+    {"assorted", "cereals"},
+    {"assorted", "salads"},
+    {"water", "station"},
+    {"salad", "station"},
     {"assorted", "desserts"},
     {"cakes", "desserts"},
     {"lettuce", "tomato", "onion", "pickles"},
@@ -47,6 +58,30 @@ REFERENCE_FOODS = {
     tokens("Seasoned Spiral French Fries"): (2709456, "Potato, french fries, NFS"),
     tokens("Tabbouleh"): (2709131, "Tabbouleh"),
     tokens("Tuna Salad"): (175160, "Fish, tuna salad"),
+    tokens("Cuban Black Bean Soup"): (2707453, "Soup, bean"),
+    tokens("Cornell Cuban Black Bean Soup"): (2707453, "Soup, bean"),
+    tokens("Fresh Cut Fruit"): (2709287, "Fruit salad, fresh or raw, excluding citrus fruits, no dressing"),
+    tokens("Fresh Fruit Salad"): (2709287, "Fruit salad, fresh or raw, excluding citrus fruits, no dressing"),
+    tokens("Grilled Chicken Breast"): (2705968, "Chicken breast, grilled without sauce, skin not eaten"),
+    tokens("Steamed Brown Rice"): (2708414, "Rice, brown, cooked, no added fat"),
+    tokens("Hard Boiled Eggs"): (2707154, "Egg, whole, boiled or poached"),
+    tokens("Quinoa"): (2708399, "Quinoa, NS as to fat"),
+    tokens("Steamed Edamame"): (2707436, "Edamame, cooked"),
+    tokens("Traditional Hummus"): (2707402, "Hummus, plain"),
+    tokens("Cornell Egg Drop Soup"): (2707282, "Soup, egg drop"),
+    tokens("Steamed Green Beans"): (2709852, "Green beans, fresh, cooked, no added fat"),
+    tokens("Simply Steamed Green Beans"): (2709852, "Green beans, fresh, cooked, no added fat"),
+    tokens("Steamed Broccoli"): (2709645, "Broccoli, fresh, cooked, no added fat"),
+    tokens("Steamed Carrots"): (2709664, "Carrots, fresh, cooked, no added fat"),
+    tokens("Steamed Cauliflower"): (2709897, "Cauliflower, fresh, cooked, no added fat"),
+    tokens("Simply Steamed Fresh Cauliflower"): (2709897, "Cauliflower, fresh, cooked, no added fat"),
+    tokens("Steamed Jasmine Rice"): (2708408, "Rice, white, cooked, no added fat"),
+    tokens("Steamed White Rice"): (2708408, "Rice, white, cooked, no added fat"),
+    tokens("Scrambled Eggs"): (2707198, "Egg omelet or scrambled egg, NS as to fat"),
+    tokens("Cheese Pizza"): (2708614, "Pizza, cheese, from restaurant or fast food, NS as to type of crust"),
+    tokens("Pepperoni Pizza"): (2708638, "Pizza with pepperoni, from restaurant or fast food, NS as to type of crust"),
+    tokens("Plain Greek Yogurt"): (2705421, "Yogurt, Greek, NS as to type of milk, plain"),
+    tokens("Traditional Creamy Coleslaw"): (2709815, "Coleslaw"),
 }
 
 
@@ -107,7 +142,10 @@ def _reference_nutrition(fdc_id, description, api_key, session):
     reference_name = food.get("description", "")
     if tokens(reference_name) != tokens(description):
         return None
+    return _nutrition_from_record(food, fdc_id)
 
+
+def _nutrition_from_record(food, fdc_id):
     values = {}
     energy = {}
     for row in food.get("foodNutrients", []):
@@ -128,7 +166,7 @@ def _reference_nutrition(fdc_id, description, api_key, session):
             break
     if len(values) != 4:
         return None
-    return values, fdc_id, reference_name
+    return values, fdc_id, food["description"]
 
 
 def valid(value):
@@ -144,6 +182,48 @@ def store_usda(dish, match):
     dish.serving_description = f"100 g of USDA reference: {reference_name}"
     dish.nutrition_source = "usda"
     dish.nutrition_source_url = f"https://fdc.nal.usda.gov/food-details/{fdc_id}/nutrients"
+
+
+def import_fndds(archive_path):
+    with ZipFile(archive_path) as archive:
+        with archive.open("surveyDownload.json") as data:
+            foods = json.load(data)["SurveyFoods"]
+
+    by_id = {}
+    by_name = {}
+    for food in foods:
+        fdc_id = food["fdcId"]
+        match = _nutrition_from_record(food, fdc_id)
+        if match is None:
+            continue
+        by_id[fdc_id] = match
+        name = tokens(food["description"])
+        by_name.setdefault(name, []).append(match)
+
+    dishes = Dish.query.join(Menuitem).join(Menu).filter(
+        Dish.catalog_key.isnot(None), Dish.nutrition_source.is_(None),
+        Menu.published.is_(True), Menuitem.listed.is_(True),
+        Menu.service_date >= ithaca_now().date().isoformat(),
+    ).distinct().all()
+    count = 0
+    for dish in dishes:
+        if _is_menu_category(dish.name):
+            continue
+        name = _matching_words(dish.name)
+        reference = REFERENCE_FOODS.get(name)
+        if reference is not None:
+            match = by_id.get(reference[0])
+            if match is None or tokens(match[2]) != tokens(reference[1]):
+                continue
+        else:
+            matches = by_name.get(name, [])
+            if len(name) < 2 or len(matches) != 1:
+                continue
+            match = matches[0]
+        store_usda(dish, match)
+        count += 1
+    db.session.commit()
+    return count
 
 
 def enrich_nutrition(api_key, limit, retry_unmatched=False):

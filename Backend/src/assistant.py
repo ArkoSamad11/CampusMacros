@@ -8,12 +8,17 @@ from api_v1 import _available_menus
 from dining import clock_label, dish_payload, ithaca_now, live_halls, menu_day, menu_items
 from llm_common import GOALS, ProviderError
 from nutrition import _is_menu_category, _matching_words
-from planner import PLANNING_PERIODS, choose_plan, snapshot
+from nutrition_review import confirmed_sources
+from planner import PLANNING_PERIODS, choose_plan, snapshot, target_distance
 import gemini_client
 import openai_client
 
 
-meal_choices = PLANNING_PERIODS + ("now", "full_day")
+meal_choices = PLANNING_PERIODS + ("now", "upcoming", "full_day")
+MEAL_FOLLOWUP = re.compile(
+    r"\s*(?:(?:and\s+)?(?:for\s+|at\s+)?)?(?:breakfast|lunch|dinner|tonight|later today)[?.!\s]*",
+    re.IGNORECASE,
+)
 
 
 def llm_provider():
@@ -37,16 +42,57 @@ def llm_provider():
 def cleaned_goals(raw):
     if not isinstance(raw, dict):
         raise ValueError("Provide numeric meal goals.")
-    goals = {"calorie_cap": 700, "protein_minimum": 25}
+    goals = {}
     for field in GOALS:
         value = raw.get(field)
         if value is None:
             continue
-        minimum = 1 if field == "calorie_cap" else 0
+        minimum = 1 if field in ("calorie_cap", "calorie_target") else 0
         if type(value) not in (int, float) or not minimum <= value <= 10000:
             raise ValueError("Use a positive calorie cap and nonnegative macro targets.")
         goals[field] = value
+    if "calorie_target" not in goals:
+        goals.setdefault("calorie_cap", 700)
+    if "protein_maximum" in goals:
+        goals.setdefault("protein_minimum", 0)
+        if goals["protein_maximum"] < goals["protein_minimum"]:
+            raise ValueError("Use an ordered protein range, such as 30–40 g.")
+    else:
+        goals.setdefault("protein_minimum", 25)
     return goals
+
+
+def stated_goals(message):
+    result = {}
+    patterns = {
+        "calorie_target": r"(?:[~≈]\s*|\b(?:around|about|roughly|approximately|near)\s+)(\d+)\s*(?:kcal|calories?)\b",
+        "calorie_cap": r"\b(?:under|below|at most|up to|no more than)\s+(\d+)\s*(?:kcal|calories?)\b",
+        "protein_minimum": r"\b(?:at least|minimum of)\s+(\d+)\s*(?:g|grams?)\s*(?:of\s+)?protein\b",
+    }
+    for name, pattern in patterns.items():
+        match = re.search(pattern, message, re.IGNORECASE)
+        if match:
+            result[name] = int(match.group(1))
+    interval = re.search(
+        r"\b(\d+)\s*(?:g\s*)?(?:[-–—]|\bto\b)\s*(\d+)\s*(?:g|grams?)\s*(?:of\s+)?protein\b",
+        message, re.IGNORECASE,
+    )
+    if interval:
+        result["protein_minimum"], result["protein_maximum"] = map(int, interval.groups())
+    return result
+
+
+def meal_request_context(message, history):
+    if MEAL_FOLLOWUP.fullmatch(message):
+        for turn in reversed(history):
+            previous = turn["content"]
+            if turn["role"] == "user" and not MEAL_FOLLOWUP.fullmatch(previous) and asks_for_food(previous):
+                return previous + " " + message
+    return message
+
+
+def explicitly_now(message):
+    return bool(re.search(r"\b(?:right now|currently|at the moment|open now|now)\b", message, re.IGNORECASE))
 
 
 def station_name_key(name):
@@ -161,7 +207,7 @@ def asks_for_food(message):
 
 
 def asks_for_current_service(message):
-    if re.search(r"\b(?:right now|currently|at the moment)\b", message, re.IGNORECASE):
+    if explicitly_now(message):
         return True
     return not re.search(
         r"\b(?:breakfast|brunch|lunch|dinner|late night|today|tonight|tomorrow|yesterday|"
@@ -226,6 +272,8 @@ def tool_scope(arguments, today, message, named_hall=None, open_menus=None):
     hall_id = resolve_hall(hall_name)
     if meal == "now" and open_menus is not None:
         menus = [menu for menu in open_menus if hall_id is None or menu.hall.eatery_id == hall_id]
+    elif meal == "upcoming":
+        menus = _available_menus(day, "full_day", hall_id)
     else:
         menus = _available_menus(day, meal, hall_id)
     if campus_area is None:
@@ -259,6 +307,14 @@ def saved_sources(arguments):
                 if names != _matching_words(item.dishes.name):
                     continue
                 data = dish_payload(item)
+                if data["source"] == "reference":
+                    for reference in confirmed_sources(item.dishes.id):
+                        url = reference["url"]
+                        sources[url, reference["reference"]] = {
+                            "name": data["name"], "url": url, "source": reference["publisher"],
+                            "serving": data["serving_description"], "reference": reference["reference"],
+                        }
+                    continue
                 url = data["source_url"]
                 if not url or data["source"] not in ("usda", "ai"):
                     continue
@@ -286,7 +342,35 @@ def draft_plan(menus, goals, day, meal):
     draft = snapshot(plate, day)
     for item in draft["items"]:
         item["dish"].pop("source_url", None)
-    return {**draft, "goals": goals}
+    draft["goals"] = goals
+    totals = draft["macros"]
+    draft["target_fit"] = "closest" if target_distance(totals["calories"], totals["protein"], goals) > 0.00001 else "match"
+    if meal != "full_day":
+        menu = plate[0][0].menu
+        draft["meal"] = menu.meal_period
+        draft["starts"] = clock_label(menu.starts_at) if menu.starts_at is not None else None
+    return draft
+
+
+def menu_suggestions(menus):
+    if not menus:
+        return []
+    items = []
+    for menu in menus:
+        for item in menu_items(menu):
+            name = item.dishes.name
+            if not _is_menu_category(name) and name not in items:
+                items.append(name)
+            if len(items) >= 3:
+                return items
+    return items
+
+
+def unverified_plan_reply(menus):
+    options = menu_suggestions(menus)
+    if options:
+        return "The menu lists " + ", ".join(options) + ". I can’t verify a plate against your targets from these estimates yet."
+    return "I couldn’t confirm a published menu for that time."
 
 
 def campus_plans(area, halls, menus, goals, day, meal):
@@ -298,10 +382,13 @@ def campus_plans(area, halls, menus, goals, day, meal):
         if hall_menus:
             plan = draft_plan(hall_menus, goals, day, meal)
             if plan:
-                status = "match"
+                status = plan["target_fit"]
             else:
                 status = "no_match"
-        options.append({"hall": hall.name, "status": status, "plan": plan})
+        option = {"hall": hall.name, "status": status, "plan": plan}
+        if status == "no_match":
+            option["menu_ideas"] = menu_suggestions(hall_menus)
+        options.append(option)
 
     return {
         "campus_area": area,
@@ -346,23 +433,34 @@ def plan_reply(result):
         return result["error"]
     if "hall_options" in result:
         lines = []
+        unverified = []
         for option in result["hall_options"]:
             hall = option["hall"]
             if option["status"] == "no_service":
-                lines.append(f"{hall}: No published service in that time window.")
+                continue
             elif option["status"] == "no_match":
-                lines.append(f"{hall}: No meal using stored nutrition meets those targets.")
+                if option["menu_ideas"]:
+                    unverified.append(f"{hall} lists " + ", ".join(option["menu_ideas"]) + ".")
             else:
                 lines.append(f"{hall}: {plan_reply(option['plan'])}")
-        return "\n\n".join(lines) or "Eatery lists no halls in that area for this request."
+        if unverified:
+            lines.append("Other menu ideas whose totals I can’t verify:\n" + "\n".join(unverified))
+        return "\n\n".join(lines) or "I couldn’t confirm a published service on that campus at the requested time."
 
     lines = []
+    if result.get("target_fit") == "closest":
+        lines.append("Closest estimate I found. It falls outside at least one of your approximate targets.")
+    if result.get("meal"):
+        service = f"{result['meal'].title()} on {result['date']}"
+        if result.get("starts"):
+            service += f" · service starts {result['starts']}"
+        lines.append(service)
     for item in result["items"]:
         dish = item["dish"]
         lines.append(f"- {dish['name']} ({dish['hall_name']}, {item['portion']:g} reference servings)")
     totals = result["macros"]
-    lines.append(f"Estimated total: {totals['calories']:g} kcal, {totals['protein']:g} g protein, "
-                 f"{totals['carbs']:g} g carbs, {totals['fat']:g} g fat.")
+    lines.append(f"Estimated total: ~{totals['calories']:g} kcal, ~{totals['protein']:g} g protein, "
+                 f"~{totals['carbs']:g} g carbs, ~{totals['fat']:g} g fat.")
     return "\n".join(lines)
 
 
@@ -372,8 +470,13 @@ def run_assistant(message, goals, history, provider_connection, *, feed_status=N
     today = now.date().isoformat()
     open_menus = _available_menus(today, "now", None)
     halls = live_halls()
-    named_halls = halls_in_message(message, halls)
-    area_requested = requested_campus_area(message)
+    intent = meal_request_context(message, history)
+    named_halls = halls_in_message(intent, halls)
+    area_requested = requested_campus_area(intent)
+    goals_in_text = stated_goals(intent)
+    requested_now = explicitly_now(message)
+    later = bool(re.search(r"\b(?:later(?: today| in the day)?|upcoming)\b", message, re.IGNORECASE))
+    period = re.search(r"\b(breakfast|lunch|dinner|tonight)\b", message, re.IGNORECASE)
     food_question = asks_for_food(message)
     named_hall = named_halls[0].name if len(named_halls) == 1 else None
     current_service = bool((named_hall or area_requested) and food_question and asks_for_current_service(message))
@@ -415,11 +518,32 @@ def run_assistant(message, goals, history, provider_connection, *, feed_status=N
             scope = arguments.copy()
             if named_hall:
                 scope["campus_area"] = area_requested
-            if current_service:
+            if current_service or requested_now:
                 scope["date"] = today
-                scope["meal"] = "now"
-            day, meal, menus, area, halls = tool_scope(scope, today, message, named_hall, open_menus)
+                scope["meal"] = "now" if tool == "get_menu" or requested_now else "upcoming"
+            if tool == "build_meal_plan" and not requested_now:
+                if period:
+                    period_name = period.group(1).casefold()
+                    scope["meal"] = "dinner" if period_name == "tonight" else period_name
+                elif later or (scope.get("date") in (None, today) and scope.get("meal") in (None, "now")):
+                    scope["meal"] = "upcoming"
+            day, meal, menus, area, halls = tool_scope(scope, today, intent, named_hall, open_menus)
+            if meal == "upcoming":
+                boundary = now.timestamp()
+                if later:
+                    menus = [menu for menu in menus if menu.starts_at is not None and menu.starts_at > boundary]
+                else:
+                    menus = [menu for menu in menus if menu.ends_at is not None and menu.ends_at > boundary]
+                menus.sort(key=lambda menu: (menu.starts_at is None, menu.starts_at))
             if tool == "get_menu":
+                if meal == "now" and not menus and not requested_now:
+                    scope["meal"] = "upcoming"
+                    _, _, upcoming, _, _ = tool_scope(scope, today, intent, named_hall, open_menus)
+                    upcoming = [menu for menu in upcoming if menu.starts_at and menu.starts_at > now.timestamp()]
+                    if upcoming:
+                        first_start = min(menu.starts_at for menu in upcoming)
+                        menus = [menu for menu in upcoming if menu.starts_at == first_start]
+                        meal = "upcoming"
                 detail = menu_context(day, meal, menus, include_items=True, station=arguments.get("station"))
                 if named_hall or scope.get("hall"):
                     detail["hall"] = named_hall or scope["hall"]
@@ -431,6 +555,10 @@ def run_assistant(message, goals, history, provider_connection, *, feed_status=N
                 value = arguments.get(name)
                 if value is not None:
                     requested_goals[name] = value
+            requested_goals.update(goals_in_text)
+            if "calorie_target" in requested_goals and "calorie_cap" not in goals_in_text:
+                if "calorie_target" in goals_in_text or arguments.get("calorie_cap") is None:
+                    requested_goals.pop("calorie_cap", None)
             requested = cleaned_goals(requested_goals)
         except (ValueError, TypeError) as exc:
             return {"error": str(exc)}
@@ -440,7 +568,7 @@ def run_assistant(message, goals, history, provider_connection, *, feed_status=N
 
         plan = draft_plan(menus, requested, day, meal)
         if plan is None:
-            return {"error": "No combination with stored nutrition meets those targets in this menu selection."}
+            return {"error": unverified_plan_reply(menus)}
         return plan
 
     source_requested = wants_source(message)
@@ -451,6 +579,11 @@ def run_assistant(message, goals, history, provider_connection, *, feed_status=N
         reply = plan_reply(draft)
     elif plan_results:
         reply = plan_reply(plan_results[-1])
+    elif goals_in_text and (named_hall or area_requested) and not source_requested:
+        result = dining_result("build_meal_plan", {})
+        if "error" not in result:
+            draft = result
+        reply = plan_reply(result)
     elif menu_results:
         sections = []
         for result in menu_results:

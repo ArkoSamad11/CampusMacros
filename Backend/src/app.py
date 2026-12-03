@@ -1,16 +1,30 @@
 import json
+import os
+from datetime import timedelta
 from pathlib import Path
 
 from flask import Flask, request
 
 import api_v1
 from assistant_api import chat
-from db import db, Dish, Menuitem, Mealplan
+from db import db, Dish
+from dining import menu_sync_status
 from seed import seed_database
 
-app = Flask(__name__, instance_path=str(Path(__file__).resolve().parent / "instance"))
+instance = Path(os.environ.get("CAMPUSMACROS_INSTANCE_PATH") or Path(__file__).resolve().parent / "instance")
+app = Flask(__name__, instance_path=str(instance.resolve()))
 app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///campusmacros.db"
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+app.config.update(
+    SECRET_KEY=os.environ.get("CAMPUSMACROS_SESSION_SECRET"),
+    SESSION_COOKIE_NAME="campusmacros_session",
+    SESSION_COOKIE_SECURE=os.environ.get("CAMPUSMACROS_LOCAL_HTTP") != "1",
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    PERMANENT_SESSION_LIFETIME=timedelta(days=7),
+    SIGNUP_CODE=os.environ.get("CAMPUSMACROS_SIGNUP_CODE"),
+    MAX_CONTENT_LENGTH=128 * 1024,
+)
 
 db.init_app(app)
 with app.app_context():
@@ -44,82 +58,62 @@ def get_dish_by_id(dish_id):
     return success_response(dish.serialize())
 
 
+@app.before_request
+def check_write_origin():
+    origin = request.headers.get("Origin")
+    if request.method in ("POST", "DELETE") and origin:
+        expected = os.environ.get("CAMPUSMACROS_ORIGIN") or request.host_url.rstrip("/")
+        if origin != expected:
+            return api_v1.error("Use the CampusMacros app to make that request.", 403)
+
+
+@app.after_request
+def prevent_private_response_caching(response):
+    if request.path.startswith(("/v1/auth/", "/v1/meal-plans", "/v1/chat", "/api/mealplans")):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.route("/v1/auth/register", methods=["POST"])
+def register():
+    return api_v1.authenticate(register=True)
+
+
+@app.route("/v1/auth/login", methods=["POST"])
+def login():
+    return api_v1.authenticate()
+
+
+@app.route("/v1/auth/session", methods=["GET", "DELETE"])
+def account_session():
+    if request.method == "DELETE":
+        return api_v1.sign_out()
+    return api_v1.account_session()
+
+
+@app.route("/v1/status", methods=["GET"])
+def dining_status():
+    return menu_sync_status()
+
+
 @app.route("/api/mealplans/", methods=["GET"])
 def get_all_mealplans():
-    mealplans = db.session.scalars(db.select(Mealplan)).all()
-
-    return success_response({"mealplans": [plan.serialize() for plan in mealplans]})
+    return api_v1.meal_plans(legacy=True)
 
 
 @app.route("/api/mealplans/<int:plan_id>/", methods=["GET"])
 def get_mealplan_by_id(plan_id):
-    plan = db.session.get(Mealplan, plan_id)
-
-    if plan is None:
-        return failure_response("Meal plan not found")
-
-    return success_response(plan.serialize())
+    return api_v1.meal_plan(plan_id, legacy=True)
 
 
 @app.route("/api/mealplans/", methods=["POST"])
 def create_mealplan():
-    body = request.get_json(silent=True)
-
-    if not isinstance(body, dict):
-        return failure_response("Invalid JSON body", 400)
-
-    name = body.get("name")
-    description = body.get("description", "")
-    menuitem_ids = body.get("menuitem_ids", [])
-
-    if not isinstance(name, str) or not name.strip():
-        return failure_response("Name is required", 400)
-
-    if not isinstance(description, str):
-        return failure_response("Description must be a string", 400)
-
-    if not isinstance(menuitem_ids, list) or any(
-        type(item_id) is not int for item_id in menuitem_ids
-    ):
-        return failure_response("Invalid menu item IDs", 400)
-
-    existing = db.session.scalar(db.select(Mealplan).filter_by(name=name))
-
-    if existing is not None:
-        return failure_response("Meal plan already exists", 409)
-
-    menuitems = []
-
-    for item_id in menuitem_ids:
-        item = db.session.get(Menuitem, item_id)
-
-        if item is None:
-            return failure_response(f"Menu item {item_id} not found", 404)
-
-        if item not in menuitems:
-            menuitems.append(item)
-
-    plan = Mealplan(name=name, description=description)
-
-    plan.menuitems = menuitems
-
-    db.session.add(plan)
-    db.session.commit()
-
-    return success_response(plan.serialize(), 201)
+    return api_v1.save_or_generate_plan(legacy=True)
 
 
 @app.route("/api/mealplans/<int:plan_id>/", methods=["DELETE"])
 def delete_mealplan(plan_id):
-    plan = db.session.get(Mealplan, plan_id)
-
-    if plan is None:
-        return failure_response("Meal plan not found")
-
-    db.session.delete(plan)
-    db.session.commit()
-
-    return success_response({"message": "Meal plan deleted successfully"})
+    return api_v1.delete_meal_plan(plan_id)
 
 
 @app.route("/v1/halls", methods=["GET"])
@@ -159,4 +153,4 @@ def dining_assistant():
 
 
 if __name__ == "__main__":
-    app.run(debug=True, port=8000)
+    app.run(host="127.0.0.1", port=8000)

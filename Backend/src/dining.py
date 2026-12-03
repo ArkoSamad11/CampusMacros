@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 import requests
 
-from db import DiningHall, Dish, Menu, Menuitem, NutritionEstimate, NutritionReview, db
+from db import DiningHall, Dish, Menu, Menuitem, MenuSync, NutritionEstimate, NutritionReview, db
 
 
 EATERY_URL = "https://eatery-backend.cornellappdev.com/eateries"
@@ -33,12 +33,44 @@ def normalized_name(name):
 
 
 def sync_menus():
-    response = requests.get(EATERY_URL, timeout=20)
-    response.raise_for_status()
-    return import_menus(response.json())
+    try:
+        response = requests.get(EATERY_URL, timeout=20)
+        response.raise_for_status()
+        return import_menus(response.json(), record_sync=True)
+    except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError):
+        db.session.rollback()
+        record_menu_sync(False)
+        db.session.commit()
+        raise
 
 
-def import_menus(payload):
+def record_menu_sync(succeeded):
+    row = db.session.get(MenuSync, 1)
+    if row is None:
+        row = MenuSync(id=1)
+        db.session.add(row)
+    timestamp = int(ithaca_now().timestamp())
+    if succeeded:
+        row.last_success = timestamp
+        row.last_failure = None
+    else:
+        row.last_failure = timestamp
+
+
+def menu_sync_status():
+    row = db.session.get(MenuSync, 1)
+    if row is None or row.last_success is None:
+        return {"imported_at": None, "note": "A successful Eatery refresh has not been recorded."}
+    last_success = datetime.fromtimestamp(row.last_success, ITHACA)
+    note = None
+    if row.last_failure is not None:
+        note = "The last Eatery refresh failed. Showing last published menus and hours."
+    elif (ithaca_now() - last_success).total_seconds() > 3600:
+        note = "Eatery menus were last refreshed more than an hour ago."
+    return {"imported_at": last_success.isoformat(timespec="seconds"), "note": note}
+
+
+def import_menus(payload, *, record_sync=False):
     if not isinstance(payload, list):
         raise ValueError("Eatery did not return an eatery list.")
 
@@ -75,6 +107,8 @@ def import_menus(payload):
             if _save_service(hall, event):
                 service_count += 1
 
+    if record_sync:
+        record_menu_sync(True)
     db.session.commit()
     return {"halls": len(rooms), "services": service_count}
 
@@ -150,6 +184,20 @@ def menu_items(menu):
     return [item for item in menu.items if item.listed]
 
 
+def nutrition_status(dish, macros, review):
+    from nutrition import _is_menu_category
+
+    if macros:
+        return "available"
+    if _is_menu_category(dish.name):
+        return "menu_category"
+    if review is None:
+        return "awaiting_lookup"
+    if review.state == "pending":
+        return "pending_review"
+    return "unavailable"
+
+
 def dish_payload(item):
     dish = item.dishes
     menu = item.menu
@@ -165,9 +213,11 @@ def dish_payload(item):
 
     source = dish.nutrition_source or None
     macros = None
-    waiting_for_review = False
-    if source == "ai":
+    review = None
+    if source in (None, "ai"):
         review = db.session.get(NutritionReview, dish.id)
+    waiting_for_review = review is not None and review.state == "pending"
+    if source == "ai":
         waiting_for_review = review is None or review.state != "approved"
     if waiting_for_review:
         source = None
@@ -188,7 +238,7 @@ def dish_payload(item):
         if low is not None and high is not None:
             ranges[macro] = {"low": low, "high": high}
 
-    if source == "ai":
+    if source in ("ai", "reference"):
         estimate = db.session.get(NutritionEstimate, dish.id)
         if estimate is not None:
             ranges = json.loads(estimate.ranges)
@@ -204,6 +254,7 @@ def dish_payload(item):
         "serving_description": serving_description,
         "dietary_tags": json.loads(item.dietary_tags or "[]"),
         "macros": macros,
+        "nutrition_status": nutrition_status(dish, macros, review),
         "macro_ranges": ranges,
         "source": source,
         "source_url": dish.nutrition_source_url if source else None,

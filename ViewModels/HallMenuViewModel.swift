@@ -1,6 +1,6 @@
 //
 //  HallMenuViewModel.swift
-//  Loads one hall's menu for the selected meal, and handles sorting + dietary filters.
+//  Loads one hall's menu for the selected meal and sorts it.
 //
 import Foundation
 import Observation
@@ -16,26 +16,21 @@ enum SortOption: String, CaseIterable, Identifiable {
 @Observable
 @MainActor
 final class HallMenuViewModel {
-    /// Tags the backend must send EXACTLY as spelled here. Only use official Cornell data for these.
-    static let availableFilters = ["vegetarian", "vegan", "gluten-free"]
-
     let hall: DiningHall
-    var selectedMeal: MealPeriod = .lunch   // TODO: default based on current time
+    var selectedMeal: MealPeriod = .current
     var sortOption: SortOption = .protein
-    private(set) var activeFilters: Set<String> = []
     private(set) var state: LoadState<[Dish]> = .idle
 
     private let service: any MenuService
     private var loadedMeal: MealPeriod?
 
-    init(hall: DiningHall, service: any MenuService = Services.menu) {
+    init(hall: DiningHall, service: (any MenuService)? = nil) {
         self.hall = hall
-        self.service = service
+        self.service = service ?? Services.menu
     }
 
     func load(isRefresh: Bool = false) async {
         let meal = selectedMeal
-        // Skip if we already have this meal's menu (e.g. coming back from a dish screen).
         if !isRefresh, loadedMeal == meal, case .loaded = state { return }
         if !isRefresh { state = .loading }
 
@@ -49,19 +44,17 @@ final class HallMenuViewModel {
         }
     }
 
-    func toggleFilter(_ tag: String) {
-        if activeFilters.contains(tag) { activeFilters.remove(tag) } else { activeFilters.insert(tag) }
-    }
-
-    func isFilterActive(_ tag: String) -> Bool { activeFilters.contains(tag) }
-
-    /// Applies the dietary filters, then the sort order, to the loaded dishes.
+    /// Dishes that still have no nutrition sort after the ones that do.
     func visibleDishes(from dishes: [Dish]) -> [Dish] {
-        let filtered = dishes.filter { activeFilters.isSubset(of: Set($0.dietaryTags)) }
         switch sortOption {
-        case .protein:  return filtered.sorted { $0.macros.protein > $1.macros.protein }
-        case .calories: return filtered.sorted { $0.macros.calories < $1.macros.calories }
-        case .name:     return filtered.sorted { $0.name < $1.name }
+        case .protein:
+            return dishes.sorted { ($0.macros?.protein ?? -1) > ($1.macros?.protein ?? -1) }
+        case .calories:
+            return dishes.sorted {
+                ($0.macros?.calories ?? .greatestFiniteMagnitude) < ($1.macros?.calories ?? .greatestFiniteMagnitude)
+            }
+        case .name:
+            return dishes.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         }
     }
 }

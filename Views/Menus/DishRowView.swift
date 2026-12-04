@@ -1,6 +1,6 @@
 //
 //  DishRowView.swift
-//  One row in a menu list: name, station, dietary tags, macro chips.
+//  One row in a menu list: name, station, and macro chips when nutrition exists.
 //
 import SwiftUI
 
@@ -11,24 +11,22 @@ struct DishRowView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(dish.name).font(.headline)
 
-            Text("\(dish.station) · \(dish.servingDescription)")
+            Text("\(dish.station) · \(dish.servingLabel)")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
-            MacroChipRow(macros: dish.macros)
+            if let macros = dish.macros {
+                MacroChipRow(macros: macros)
+            } else {
+                Text("Nutrition not available yet")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
 
-            HStack(spacing: 6) {
-                // Mark non-official numbers so users know they're estimates.
-                if dish.isEstimate {
-                    Text("est.").font(.caption2.italic()).foregroundStyle(.secondary)
-                }
-                ForEach(dish.dietaryTags, id: \.self) { tag in
-                    Text(tag)
-                        .font(.caption2)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.green.opacity(0.15), in: Capsule())
-                }
+            if dish.isEstimate {
+                Text("est.")
+                    .font(.caption2.italic())
+                    .foregroundStyle(.secondary)
             }
         }
         .padding(.vertical, 4)

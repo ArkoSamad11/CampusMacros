@@ -1,6 +1,6 @@
 //
 //  HallMenuView.swift
-//  Tab 2, screen 2: one hall's menu with meal picker, sorting, and dietary filters.
+//  Tab 2, screen 2: one hall's menu with a meal picker and sort order.
 //
 import SwiftUI
 
@@ -26,10 +26,10 @@ struct HallMenuView: View {
             LoadStateView(state: viewModel.state, retry: { Task { await viewModel.load() } }) { dishes in
                 let visible = viewModel.visibleDishes(from: dishes)
                 if visible.isEmpty {
-                    ContentUnavailableView("No dishes match", systemImage: "line.3.horizontal.decrease.circle",
-                                           description: Text("Try removing a dietary filter."))
+                    ContentUnavailableView("No dishes", systemImage: "fork.knife",
+                                           description: Text("Nothing is listed for this meal."))
                 } else {
-                    List(visible) { dish in
+                    List(visible, id: \.rowID) { dish in
                         NavigationLink(value: dish) { DishRowView(dish: dish) }
                     }
                     .listStyle(.plain)
@@ -48,21 +48,8 @@ struct HallMenuView: View {
                     Picker("Sort by", selection: $viewModel.sortOption) {
                         ForEach(SortOption.allCases) { Text($0.rawValue).tag($0) }
                     }
-                    Section("Dietary") {
-                        ForEach(HallMenuViewModel.availableFilters, id: \.self) { tag in
-                            Button {
-                                viewModel.toggleFilter(tag)
-                            } label: {
-                                if viewModel.isFilterActive(tag) {
-                                    Label(tag.capitalized, systemImage: "checkmark")
-                                } else {
-                                    Text(tag.capitalized)
-                                }
-                            }
-                        }
-                    }
                 } label: {
-                    Image(systemName: "line.3.horizontal.decrease.circle")
+                    Image(systemName: "arrow.up.arrow.down")
                 }
             }
         }

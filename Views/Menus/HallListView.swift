@@ -10,14 +10,20 @@ struct HallListView: View {
     var body: some View {
         NavigationStack {
             LoadStateView(state: viewModel.state, retry: { Task { await viewModel.load() } }) { halls in
-                // List is scrollable by default.
-                List(halls) { hall in
-                    // `value:` navigation: pushes whatever .navigationDestination(for:) matches.
-                    NavigationLink(value: hall) {
-                        HallRow(hall: hall)
+                if halls.isEmpty {
+                    ContentUnavailableView(
+                        "No dining halls",
+                        systemImage: "fork.knife",
+                        description: Text("Menus have not been loaded for today.")
+                    )
+                } else {
+                    List(halls) { hall in
+                        NavigationLink(value: hall) {
+                            HallRow(hall: hall)
+                        }
                     }
+                    .refreshable { await viewModel.load(isRefresh: true) }
                 }
-                .refreshable { await viewModel.load(isRefresh: true) }
             }
             .navigationTitle("Dining Halls")
             .navigationDestination(for: DiningHall.self) { HallMenuView(hall: $0) }
@@ -38,7 +44,7 @@ private struct HallRow: View {
                     .font(.caption.bold())
                     .foregroundStyle(hall.openNow ? .green : .secondary)
             }
-            Text("\(hall.location) · \(hall.hoursSummary)")
+            Text("\(hall.campusArea.capitalized) · \(hall.location) · \(hall.hoursSummary)")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }

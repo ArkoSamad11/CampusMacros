@@ -30,7 +30,13 @@ struct PlateView: View {
                                         Spacer()
                                         Text(portionLabel(item.portion)).foregroundStyle(.secondary)
                                     }
-                                    MacroChipRow(macros: item.macros)
+                                    if item.dish.macros != nil {
+                                        MacroChipRow(macros: item.macros)
+                                    } else {
+                                        Text("Nutrition not available. Log in to look it up.")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
                                 }
                                 .padding(.vertical, 4)
                             }

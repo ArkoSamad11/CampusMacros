@@ -6,8 +6,7 @@ import Foundation
 import Observation
 
 enum SortOption: String, CaseIterable, Identifiable {
-    case protein = "Most protein"
-    case calories = "Fewest calories"
+    case station = "Station"
     case name = "Name"
 
     var id: String { rawValue }
@@ -18,7 +17,7 @@ enum SortOption: String, CaseIterable, Identifiable {
 final class HallMenuViewModel {
     let hall: DiningHall
     var selectedMeal: MealPeriod = .current
-    var sortOption: SortOption = .protein
+    var sortOption: SortOption = .station
     private(set) var state: LoadState<[Dish]> = .idle
 
     private let service: any MenuService
@@ -44,15 +43,11 @@ final class HallMenuViewModel {
         }
     }
 
-    /// Dishes that still have no nutrition sort after the ones that do.
+    /// Station keeps the order the dining hall lists the dishes in
     func visibleDishes(from dishes: [Dish]) -> [Dish] {
         switch sortOption {
-        case .protein:
-            return dishes.sorted { ($0.macros?.protein ?? -1) > ($1.macros?.protein ?? -1) }
-        case .calories:
-            return dishes.sorted {
-                ($0.macros?.calories ?? .greatestFiniteMagnitude) < ($1.macros?.calories ?? .greatestFiniteMagnitude)
-            }
+        case .station:
+            return dishes
         case .name:
             return dishes.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         }

@@ -12,10 +12,10 @@ services:
       - data:/data
     restart: unless-stopped
 
-  # refreshes menus and fills in missing nutrition every 15 minutes
+  # refreshes menus every 15 minutes
   worker:
     build: .
-    command: sh -c "while true; do python sync_data.py menus; python sync_data.py nutrition 40; sleep 900; done"
+    command: sh -c "while true; do python sync_data.py menus; sleep 900; done"
     env_file: .env
     environment:
       DATABASE_URL: sqlite:////data/campusmacros.db

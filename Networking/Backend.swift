@@ -64,6 +64,22 @@ final class Backend: MenuService {
         SessionStore.clear()
     }
 
+    // MARK: - Nutrition
+
+    /// Asks the server to look up a dish's nutrition, which it saves for next time
+    func lookUpNutrition(for dish: Dish) async throws -> Dish {
+        let food: FoodLookup = try await post("api/foods/lookup/", body: FoodLookupRequest(name: dish.name), authorize: true)
+        return Dish(
+            id: dish.id,
+            name: dish.name,
+            station: dish.station,
+            servingDescription: food.servingDescription,
+            macros: food.macros,
+            source: food.source,
+            sourceName: food.sourceName
+        )
+    }
+
     // MARK: - Chat and meal plans
 
     func chat(message: String) async throws -> ChatResult {
@@ -247,6 +263,17 @@ private struct TokenRefresh: Decodable {
     let sessionToken: String
     let sessionExpiration: Int
     let refreshToken: String
+}
+
+private struct FoodLookupRequest: Encodable {
+    let name: String
+}
+
+private struct FoodLookup: Decodable {
+    let servingDescription: String?
+    let macros: Macros?
+    let source: NutritionSource?
+    let sourceName: String?
 }
 
 private struct ChatBody: Encodable {

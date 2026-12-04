@@ -41,7 +41,7 @@ def read_body():
     return body
 
 
-# -- USERS -----------------------------------------------------------------
+# users
 
 
 @app.route("/api/register/", methods=["POST"])
@@ -96,8 +96,7 @@ def logout():
         return failure_response("Invalid session token.", 401)
     return success_response({"message": "Logged out."})
 
-
-# -- DINING HALLS ------------------------------------------------------------
+# dining hall
 
 
 @app.route("/api/halls/", methods=["GET"])
@@ -131,7 +130,7 @@ def get_menu(hall_id):
     return success_response({"hall_id": hall_id, "date": date, "meal": meal, "dishes": dishes})
 
 
-# -- FOODS ---------------------------------------------------------------------
+# foods
 
 
 @app.route("/api/foods/<int:food_id>/", methods=["GET"])
@@ -160,7 +159,7 @@ def lookup_food():
     return success_response(food.serialize())
 
 
-# -- MEAL PLANS ----------------------------------------------------------------
+# mealplan
 
 
 @app.route("/api/meal-plans/", methods=["GET"])
@@ -235,7 +234,7 @@ def delete_meal_plan(plan_id):
     return success_response(deleted)
 
 
-# -- CHATBOT -------------------------------------------------------------------
+# chatbot
 
 
 def is_valid_history(history):

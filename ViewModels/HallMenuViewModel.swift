@@ -28,9 +28,9 @@ final class HallMenuViewModel {
     private let service: any MenuService
     private var loadedMeal: MealPeriod?
 
-    init(hall: DiningHall, service: any MenuService = Services.menu) {
+    init(hall: DiningHall, service: (any MenuService)? = nil) {
         self.hall = hall
-        self.service = service
+        self.service = service ?? Services.menu
     }
 
     func load(isRefresh: Bool = false) async {

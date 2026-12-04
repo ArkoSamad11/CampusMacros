@@ -10,9 +10,17 @@ import Observation
 final class HallListViewModel {
     private(set) var state: LoadState<[DiningHall]> = .idle
     private let service: any MenuService
+    
+    var selectedLocations: Set<String> = []
 
-    init(service: any MenuService = Services.menu) {
-        self.service = service
+    let locations = [
+        "North Campus",
+        "West Campus",
+        "Central Campus"
+    ]
+    
+    init(service: (any MenuService)? = nil) {
+        self.service = service ?? Services.menu
     }
 
     /// `isRefresh` = pull-to-refresh: keep showing the old list instead of a spinner.
@@ -28,4 +36,26 @@ final class HallListViewModel {
             state = .failed(error.localizedDescription)
         }
     }
+    
+    func visibleHalls(from halls: [DiningHall]) -> [DiningHall] {
+        // Every dining hall is shown when no filters are selected
+        guard !selectedLocations.isEmpty else {
+            return halls
+        }
+        
+        return halls.filter {
+            selectedLocations.contains($0.location)
+        }
+        
+    }
+    
+    func toggleLocation(_ location: String) {
+        // Keeps track of selected campus
+        if selectedLocations.contains(location) {
+            selectedLocations.remove(location)
+        } else {
+            selectedLocations.insert(location)
+        }
+    }
+    
 }

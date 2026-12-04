@@ -11,8 +11,8 @@ final class HomeViewModel {
     private(set) var state: LoadState<[Dish]> = .idle
     private let service: any MenuService
 
-    init(service: any MenuService = Services.menu) {
-        self.service = service
+    init(service: (any MenuService)? = nil) {
+        self.service = service ?? Services.menu
     }
 
     func load(isRefresh: Bool = false) async {

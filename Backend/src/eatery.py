@@ -1,4 +1,4 @@
-"""Downloads Cornell dining hall menus from AppDev's Eatery API and saves them."""
+# downloads Cornell dining hall menus from AppDev's Eatery API and saves them
 
 from datetime import datetime
 
@@ -10,7 +10,7 @@ from utils import ITHACA, today
 
 EATERY_URL = "https://eatery-backend.cornellappdev.com/eateries"
 
-# Eatery has more meal types than the app shows, so we group them into three.
+# Eatery has more meal types than the app shows, so they're grouped into three
 MEALS = {
     "BREAKFAST": "breakfast",
     "BRUNCH": "lunch",
@@ -22,17 +22,15 @@ MEALS = {
 
 
 def sync_menus():
-    """Downloads every dining hall's menus. Raises requests.RequestException if Eatery is down."""
+    # downloads every dining hall's menus, and raises requests.RequestException if Eatery is down
     response = requests.get(EATERY_URL, timeout=20)
     response.raise_for_status()
     return save_menus(response.json())
 
 
 def save_menus(eateries):
-    """
-    Replaces today's and future menus with the ones in `eateries`.
-    Past menus are kept. Returns (number of dining halls, number of meals).
-    """
+    # replaces today's and future menus with the ones from Eatery while keeping past menus
+    # returns the number of dining halls and the number of meals saved
     dining_halls = [
         eatery for eatery in eateries
         if eatery.get("cornellDining") and "DINING_ROOM" in eatery.get("eateryTypes", [])
@@ -43,8 +41,7 @@ def save_menus(eateries):
     for menu in Menu.query.filter(Menu.date >= today()).all():
         db.session.delete(menu)
 
-    # Load every food once instead of running one query per menu item.
-    foods = {food.key: food for food in Food.query.all()}
+    foods = {food.key: food for food in Food.query.all()}  # loads every food once instead of one query per item
     meal_count = 0
     for eatery in dining_halls:
         hall = save_hall(eatery)
@@ -57,6 +54,7 @@ def save_menus(eateries):
 
 
 def save_hall(eatery):
+    # creates or updates a dining hall from Eatery's data
     hall = db.session.get(DiningHall, eatery["cornellId"])
     if hall is None:
         hall = DiningHall(id=eatery["cornellId"])
@@ -68,7 +66,7 @@ def save_hall(eatery):
 
 
 def save_menu(hall, event, foods):
-    """Saves one meal. Returns False for past meals, which an earlier sync already saved."""
+    # saves one meal, but returns False for past meals since an earlier sync already saved them
     start = datetime.fromisoformat(event["startTimestamp"])
     end = datetime.fromisoformat(event["endTimestamp"])
     date = start.astimezone(ITHACA).date().isoformat()

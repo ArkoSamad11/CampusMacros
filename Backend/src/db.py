@@ -1,3 +1,5 @@
+# database models and the helper that totals a plate of food
+
 import time
 
 from flask_sqlalchemy import SQLAlchemy
@@ -10,8 +12,8 @@ MACROS = ("calories", "protein", "carbs", "fat")
 
 
 class User(db.Model):
-    # User model
-    # Has a one-to-many relationship with UserSession and MealPlan
+    # an account that has login sessions and saved meal plans
+
     __tablename__ = "users"
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
     username = db.Column(db.String, nullable=False, unique=True)
@@ -26,13 +28,13 @@ class User(db.Model):
         self.password_digest = kwargs.get("password_digest")
 
     def serialize(self):
+        # returns the user's id and username
         return {"id": self.id, "username": self.username}
 
 
 class UserSession(db.Model):
-    # login on one device
-    # app sends `session_token` with each request
-    # and trades `refresh_token` for new tokens when the session expires.
+    # a login on one device that belongs to a user
+    # the app sends session_token with each request and trades refresh_token for new tokens when it expires
 
     __tablename__ = "user_sessions"
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
@@ -49,6 +51,7 @@ class UserSession(db.Model):
         self.expires_at = kwargs.get("expires_at")
 
     def serialize(self):
+        # returns the session's tokens and when it expires
         return {
             "session_token": self.session_token,
             "session_expiration": self.expires_at,
@@ -57,8 +60,7 @@ class UserSession(db.Model):
 
 
 class DiningHall(db.Model):
-    # DiningHall model
-    # id is the hall's `cornellId` in the Eatery API.
+    # a Cornell dining hall that has menus, where the id is the hall's cornellId in the Eatery API
 
     __tablename__ = "dining_halls"
     id = db.Column(db.Integer, primary_key=True)
@@ -74,7 +76,7 @@ class DiningHall(db.Model):
         self.location = kwargs.get("location")
 
     def serialize(self, date):
-        """Describes the hall's hours on `date` and whether it is open right now."""
+        # returns the hall, its hours on the given date, and whether it's open right now
         now = time.time()
         menus = sorted((menu for menu in self.menus if menu.date == date), key=lambda menu: menu.start_time)
         hours = [f"{clock_time(menu.start_time)}–{clock_time(menu.end_time)}" for menu in menus]
@@ -89,10 +91,7 @@ class DiningHall(db.Model):
 
 
 class Menu(db.Model):
-    """
-    One meal at one dining hall, such as Morrison's dinner on 2026-12-03.
-    Has a one-to-many relationship with MenuItem
-    """
+    # one meal at one dining hall, like Morrison's dinner on 2026-12-03, that has menu items
 
     __tablename__ = "menus"
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
@@ -113,10 +112,7 @@ class Menu(db.Model):
 
 
 class MenuItem(db.Model):
-    """
-    A food served at a station during one Menu.
-    Many menu items can point to the same Food.
-    """
+    # a food served at a station during one menu, where many menu items can point to the same food
 
     __tablename__ = "menu_items"
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
@@ -132,16 +128,14 @@ class MenuItem(db.Model):
         self.station = kwargs.get("station")
 
     def serialize(self):
+        # returns the food and the station it's served at
         data = self.food.serialize()
         data["station"] = self.station
         return data
 
 
 class Food(db.Model):
-    """
-    Food model, which doubles as our nutrition cache.
-    Every food is looked up once (USDA first, then a Gemini web search) and saved here.
-    """
+    # a food and its nutrition, which is also the nutrition cache so each food is looked up only once
 
     __tablename__ = "foods"
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
@@ -154,8 +148,7 @@ class Food(db.Model):
     fat = db.Column(db.Float)
     source = db.Column(db.String)  # "usda" or "ai"
     source_name = db.Column(db.String)
-    # True once we have searched, even if nothing was found, so we don't search again.
-    checked = db.Column(db.Boolean, nullable=False, default=False)
+    checked = db.Column(db.Boolean, nullable=False, default=False)  # True once searched, even if nothing was found
     menu_items = db.relationship("MenuItem", back_populates="food")
 
     def __init__(self, **kwargs):
@@ -163,12 +156,13 @@ class Food(db.Model):
         self.key = kwargs.get("key")
 
     def macros(self, servings=1):
-        """Returns calories and macros for `servings` servings, or None if we have no data."""
+        # returns the calories and macros for the given servings, or None if there's no data
         if self.calories is None:
             return None
         return {macro: round(getattr(self, macro) * servings, 1) for macro in MACROS}
 
     def serialize(self):
+        # returns the food and its nutrition
         return {
             "id": self.id,
             "name": self.name,
@@ -180,10 +174,7 @@ class Food(db.Model):
 
 
 class MealPlan(db.Model):
-    """
-    A meal a user saved.
-    Belongs to a User and has a one-to-many relationship with MealPlanItem
-    """
+    # a meal a user saved, made of meal plan items, where each user's plan names are unique
 
     __tablename__ = "meal_plans"
     __table_args__ = (db.UniqueConstraint("user_id", "name"),)
@@ -200,6 +191,7 @@ class MealPlan(db.Model):
         self.date = kwargs.get("date")
 
     def serialize(self):
+        # returns the meal plan with its foods and totals
         data = describe_plate([(item.food, item.servings) for item in self.items])
         data["id"] = self.id
         data["name"] = self.name
@@ -208,9 +200,7 @@ class MealPlan(db.Model):
 
 
 class MealPlanItem(db.Model):
-    """
-    Association object between MealPlan and Food that also stores the number of servings.
-    """
+    # the servings of one food in a meal plan, which links meal plans and foods many-to-many
 
     __tablename__ = "meal_plan_items"
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
@@ -226,10 +216,7 @@ class MealPlanItem(db.Model):
 
 
 def describe_plate(foods_and_servings):
-    """
-    Turns a list of (food, servings) pairs into the JSON shape shared by
-    saved meal plans and the plans the chatbot suggests.
-    """
+    # returns (food, servings) pairs as the JSON shared by saved meal plans and the chatbot's suggestions
     items = []
     totals = {macro: 0 for macro in MACROS}
     for food, servings in foods_and_servings:

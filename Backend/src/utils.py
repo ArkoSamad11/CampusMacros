@@ -1,4 +1,4 @@
-"""Date and time helpers. Cornell dining runs on Ithaca time, not the server's time zone."""
+# date and time helpers, since Cornell dining runs on Ithaca time instead of the server's time zone
 
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
@@ -15,14 +15,13 @@ def today():
 
 
 def parse_date(text):
-    """
-    Returns a YYYY-MM-DD string, or today's date when `text` is empty.
-    Raises ValueError for anything that is not a real date.
-    """
+    # returns the date as YYYY-MM-DD, or today's date if none is given
+    # raises ValueError for anything that isn't a real date
     if not text:
         return today()
     return date.fromisoformat(text).isoformat()
 
 
 def clock_time(timestamp):
+    # returns a Unix timestamp as an Ithaca clock time like "5:30 PM"
     return datetime.fromtimestamp(timestamp, ITHACA).strftime("%I:%M %p").lstrip("0")

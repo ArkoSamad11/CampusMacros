@@ -1,11 +1,4 @@
-"""
-Background jobs that keep the database up to date. Run them from Backend/src:
-
-    python sync_data.py menus            download today's and upcoming menus from Eatery
-    python sync_data.py nutrition 40     look up nutrition for up to 40 foods on upcoming menus
-
-Run both every 15 minutes or so (docker-compose.yml does this for you).
-"""
+# background jobs that keep the database up to date, which docker-compose.yml runs every 15 minutes
 
 import sys
 
@@ -18,8 +11,13 @@ from eatery import sync_menus
 from nutrition import add_nutrition
 from utils import today
 
+USAGE = """Run from Backend/src:
+    python sync_data.py menus            download today's and upcoming menus from Eatery
+    python sync_data.py nutrition 40     look up nutrition for up to 40 foods on upcoming menus"""
+
 
 def update_menus():
+    # downloads menus from Eatery, or keeps the old menus if the download fails
     try:
         hall_count, meal_count = sync_menus()
     except (requests.RequestException, ValueError, KeyError) as error:
@@ -29,6 +27,7 @@ def update_menus():
 
 
 def update_nutrition(limit):
+    # looks up nutrition for foods on upcoming menus that haven't been searched yet
     foods = (
         Food.query.join(MenuItem).join(Menu)
         .filter(Food.checked.is_(False), Menu.date >= today())
@@ -54,7 +53,7 @@ def main():
             limit = int(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2].isdigit() else 25
             update_nutrition(limit)
         else:
-            sys.exit(__doc__)
+            sys.exit(USAGE)
 
 
 if __name__ == "__main__":

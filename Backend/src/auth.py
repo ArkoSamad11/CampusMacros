@@ -1,4 +1,4 @@
-# passwords and login sessions, using session tokens sent as Authorization: Bearer <token>
+# passwords and login sessions, where the app sends its session token as "Authorization: Bearer <token>"
 
 import secrets
 import time
@@ -20,6 +20,7 @@ def password_matches(user, password):
 
 
 def start_session(user):
+    # creates a session with new tokens that expire after SESSION_SECONDS
     session = UserSession(
         user_id=user.id,
         session_token=secrets.token_urlsafe(32),
@@ -32,7 +33,7 @@ def start_session(user):
 
 
 def renew_session(refresh_token):
-    """Gives a session new tokens. Returns None if the refresh token is unknown."""
+    # gives a session new tokens, or returns None if the refresh token is unknown
     session = UserSession.query.filter_by(refresh_token=refresh_token).first()
     if session is None:
         return None
@@ -44,6 +45,7 @@ def renew_session(refresh_token):
 
 
 def end_session(session_token):
+    # deletes the session, or returns False if the token is unknown
     session = UserSession.query.filter_by(session_token=session_token).first()
     if session is None:
         return False
@@ -53,6 +55,7 @@ def end_session(session_token):
 
 
 def bearer_token():
+    # returns the token from the "Authorization: Bearer <token>" header, or None
     header = request.headers.get("Authorization", "")
     if not header.startswith("Bearer "):
         return None
@@ -60,7 +63,7 @@ def bearer_token():
 
 
 def current_user():
-    """Returns the logged-in User for this request, or None."""
+    # returns the logged-in user for this request, or None if the token is missing or expired
     token = bearer_token()
     if not token:
         return None

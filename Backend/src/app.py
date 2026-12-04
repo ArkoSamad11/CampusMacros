@@ -1,3 +1,5 @@
+# the Flask app and every CampusMacros API route
+
 import os
 import time
 
@@ -35,6 +37,7 @@ def failure_response(message, code=404):
 
 
 def read_body():
+    # returns the request's JSON body, or an empty dict if it's missing or not a JSON object
     body = request.get_json(silent=True)
     if not isinstance(body, dict):
         return {}
@@ -42,10 +45,9 @@ def read_body():
 
 
 # users
-
-
 @app.route("/api/register/", methods=["POST"])
 def register():
+    # creates an account and logs the user in
     body = read_body()
     username = body.get("username")
     password = body.get("password")
@@ -67,6 +69,7 @@ def register():
 
 @app.route("/api/login/", methods=["POST"])
 def login():
+    # logs a user in and starts a new session
     body = read_body()
     username = body.get("username")
     password = body.get("password")
@@ -82,6 +85,7 @@ def login():
 
 @app.route("/api/session/", methods=["POST"])
 def refresh_session():
+    # gives a session new tokens in exchange for its refresh token
     refresh_token = auth.bearer_token()
     session = auth.renew_session(refresh_token) if refresh_token else None
     if session is None:
@@ -91,16 +95,17 @@ def refresh_session():
 
 @app.route("/api/logout/", methods=["POST"])
 def logout():
+    # ends the session that sent the request
     session_token = auth.bearer_token()
     if not session_token or not auth.end_session(session_token):
         return failure_response("Invalid session token.", 401)
     return success_response({"message": "Logged out."})
 
-# dining hall
 
-
+# dining halls
 @app.route("/api/halls/", methods=["GET"])
 def get_halls():
+    # returns every dining hall with its hours on the requested date
     try:
         date = parse_date(request.args.get("date"))
     except ValueError:
@@ -111,6 +116,7 @@ def get_halls():
 
 @app.route("/api/halls/<int:hall_id>/menu/", methods=["GET"])
 def get_menu(hall_id):
+    # returns a dining hall's dishes and their nutrition for one meal
     meal = request.args.get("meal", "lunch")
     if meal not in MEALS:
         return failure_response("The meal must be breakfast, lunch or dinner.", 400)
@@ -131,10 +137,9 @@ def get_menu(hall_id):
 
 
 # foods
-
-
 @app.route("/api/foods/<int:food_id>/", methods=["GET"])
 def get_food(food_id):
+    # returns the food that's requested and its nutrition
     food = db.session.get(Food, food_id)
     if food is None:
         return failure_response("Food not found.")
@@ -143,6 +148,7 @@ def get_food(food_id):
 
 @app.route("/api/foods/lookup/", methods=["POST"])
 def lookup_food():
+    # finds a food's nutrition by name, searching USDA and then the web the first time
     user = auth.current_user()
     if user is None:
         return failure_response("Log in to look up foods.", 401)
@@ -159,11 +165,10 @@ def lookup_food():
     return success_response(food.serialize())
 
 
-# mealplan
-
-
+# meal plans
 @app.route("/api/meal-plans/", methods=["GET"])
 def get_meal_plans():
+    # returns the logged-in user's meal plans, newest first
     user = auth.current_user()
     if user is None:
         return failure_response("Log in to see your meal plans.", 401)
@@ -173,6 +178,7 @@ def get_meal_plans():
 
 @app.route("/api/meal-plans/<int:plan_id>/", methods=["GET"])
 def get_meal_plan(plan_id):
+    # returns the meal plan that's requested if it belongs to the logged-in user
     user = auth.current_user()
     if user is None:
         return failure_response("Log in to see your meal plans.", 401)
@@ -184,6 +190,7 @@ def get_meal_plan(plan_id):
 
 @app.route("/api/meal-plans/", methods=["POST"])
 def create_meal_plan():
+    # creates a meal plan from a list of foods and servings
     user = auth.current_user()
     if user is None:
         return failure_response("Log in to save meal plans.", 401)
@@ -222,6 +229,7 @@ def create_meal_plan():
 
 @app.route("/api/meal-plans/<int:plan_id>/", methods=["DELETE"])
 def delete_meal_plan(plan_id):
+    # deletes a meal plan but before deletion returns the state of that meal plan
     user = auth.current_user()
     if user is None:
         return failure_response("Log in to delete meal plans.", 401)
@@ -235,9 +243,8 @@ def delete_meal_plan(plan_id):
 
 
 # chatbot
-
-
 def is_valid_history(history):
+    # checks that the chat history is a short list of user and assistant messages
     if not isinstance(history, list) or len(history) > MAX_HISTORY:
         return False
     for message in history:
@@ -250,7 +257,7 @@ def is_valid_history(history):
 
 
 def use_chat_quota(user):
-    """Allows each user CHATS_PER_MINUTE messages per minute so one account can't use up our Gemini quota."""
+    # allows each user CHATS_PER_MINUTE messages per minute so one account can't use up the Gemini quota
     minute = int(time.time() // 60)
     if user.chat_minute != minute:
         user.chat_minute = minute
@@ -264,6 +271,7 @@ def use_chat_quota(user):
 
 @app.route("/api/chat/", methods=["POST"])
 def chat():
+    # sends a message to the Gemini chatbot and returns its reply and any meals it built
     user = auth.current_user()
     if user is None:
         return failure_response("Log in to use the chatbot.", 401)

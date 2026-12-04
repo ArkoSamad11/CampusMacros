@@ -1,4 +1,4 @@
-"""Picks dishes from one dining hall's menu that make a realistic meal close to a calorie goal."""
+# picks dishes from one dining hall's menu that make a realistic meal close to a calorie goal
 
 from itertools import combinations, product
 
@@ -7,18 +7,16 @@ from nutrition import words
 SERVING_OPTIONS = (0.5, 1, 1.5, 2)
 MAX_DISHES = 3
 
-# Only some dishes are tried: the 8 with the most protein per calorie, plus the 6 largest of the
-# rest (usually sides like rice or pasta). That is about 25,000 plates, which takes a fraction
-# of a second. Trying every dish on a 100-item menu would not.
+# only the 8 dishes with the most protein per calorie and the 6 largest sides are tried
+# that keeps it to about 25,000 plates, which takes a fraction of a second
 PROTEIN_CANDIDATES = 8
 SIDE_CANDIDATES = 6
 
-# A balanced meal gets at least 15% of its calories from protein (protein has 4 calories per gram).
+# a balanced meal gets at least 15% of its calories from protein, and protein has 4 calories per gram
 MIN_PROTEIN_SHARE = 0.15
 
-# Toppings, condiments and menu headings are not meals. They are spotted by a word anywhere in
-# the name ("Grated Parmesan Cheese", "Assorted Desserts") or by the last word, which names the
-# food ("Ranch Dressing").
+# toppings, condiments, and menu headings are skipped because they aren't meals
+# they're found by a word anywhere in the name ("Grated Parmesan Cheese") or by the last word ("Ranch Dressing")
 SKIP_WORDS = {"grated", "shredded", "crumbled", "diced", "assorted", "station", "service", "bar"}
 CONDIMENT_LAST_WORDS = {
     "dressing", "vinaigrette", "sauce", "gravy", "salsa", "relish", "ketchup", "mustard", "mayonnaise",
@@ -28,6 +26,7 @@ CONDIMENT_LAST_WORDS = {
 
 
 def is_condiment(name):
+    # returns True for toppings, condiments, and menu headings
     name_words = words(name)
     if not name_words:
         return True
@@ -35,12 +34,9 @@ def is_condiment(name):
 
 
 def plan_meal(foods, calories, min_protein=0, stay_under=False):
-    """
-    Returns the best plate as a list of (food, servings) pairs, or None if nothing works.
-
-    A plate needs at least `min_protein` grams of protein and, when the menu allows it, at least
-    15% of its calories from protein. When `stay_under` is True it can't go over the calorie goal.
-    """
+    # returns the best plate as (food, servings) pairs, or None if nothing works
+    # the plate needs min_protein grams of protein, and at least 15% of its calories from protein when possible
+    # when stay_under is True, the plate can't go over the calorie goal
     dishes = [food for food in foods if food.calories is not None and food.calories >= 30 and not is_condiment(food.name)]
     candidates = pick_candidates(dishes)
 
@@ -52,6 +48,7 @@ def plan_meal(foods, calories, min_protein=0, stay_under=False):
 
 
 def pick_candidates(dishes):
+    # returns the most protein-dense dishes plus the largest sides
     by_protein = sorted(dishes, key=lambda food: food.protein / food.calories, reverse=True)
     protein_dishes = by_protein[:PROTEIN_CANDIDATES]
     sides = sorted(by_protein[PROTEIN_CANDIDATES:], key=lambda food: food.calories, reverse=True)
@@ -59,13 +56,11 @@ def pick_candidates(dishes):
 
 
 def best_plate(candidates, calories, min_protein, stay_under):
-    """
-    Tries every plate of 1 to 3 dishes. Plates are compared in this order:
-    1. closest to the calorie goal (plates within 25 kcal of each other count as equally close)
-    2. two or three dishes rather than one
-    3. fewer dishes with unusual portions (anything other than 1 serving)
-    4. more protein
-    """
+    # tries every plate of 1 to 3 dishes and returns the best one, comparing plates by
+    # 1. closeness to the calorie goal, where plates within 25 kcal count as equally close
+    # 2. two or three dishes over one
+    # 3. fewer unusual portions, meaning anything other than 1 serving
+    # 4. more protein
     best = None
     best_score = None
     for dish_count in range(1, MAX_DISHES + 1):

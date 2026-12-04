@@ -10,8 +10,8 @@ enum AppStorageKey {
     static let carbGoal     = "carbGoal"
     static let fatGoal      = "fatGoal"
     static let hideCalories = "hideCalories"
-    static let loggedDate   = "loggedDate"     // YYYY-MM-DD the log below belongs to
-    static let loggedMacros = "loggedMacros"   // Macros logged that day, saved as JSON
+    static let loggedDate   = "loggedDate"
+    static let loggedMacros = "loggedMacros"
 }
 
 enum GoalDefaults {

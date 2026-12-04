@@ -17,7 +17,6 @@ struct HomeView: View {
     @AppStorage(AppStorageKey.carbGoal) private var carbGoal = GoalDefaults.carbs
     @AppStorage(AppStorageKey.fatGoal) private var fatGoal = GoalDefaults.fat
 
-    /// What's left of today's goals after logged plates and the current plate.
     private var remaining: Macros {
         let eaten = plate.todayTotals
         return Macros(calories: Double(calorieGoal) - eaten.calories,
@@ -169,11 +168,14 @@ private struct AssistantResultView: View {
     let onAdd: (SuggestedMeal) -> Void
     let onSave: (SuggestedMeal) -> Void
 
-    /// The chatbot bolds hall and food names with **double asterisks**, so the reply is read as Markdown.
-    /// Line breaks are kept so its bullet lines stay on separate lines.
+    /// Reads the reply as Markdown so **bold** names show in bold, keeping its line breaks
     private var formattedReply: AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        return (try? AttributedString(markdown: result.reply, options: options)) ?? AttributedString(result.reply)
+        do {
+            return try AttributedString(markdown: result.reply, options: options)
+        } catch {
+            return AttributedString(result.reply)
+        }
     }
 
     var body: some View {

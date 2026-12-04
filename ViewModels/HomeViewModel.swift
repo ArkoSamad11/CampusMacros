@@ -55,7 +55,6 @@ final class HomeViewModel {
     }
 
     /// One assistant reply per signed-in user until the user pulls to refresh.
-    /// `remaining` is what's left for the whole day, so it's split across the meals left today.
     /// The calorie request stays inside the range the chatbot's meal tool accepts.
     func loadSuggestion(remaining: Macros, backend: Backend, isRefresh: Bool = false) async {
         guard let userID = backend.session?.userId else {
@@ -67,6 +66,7 @@ final class HomeViewModel {
 
         let previous = suggestion
         suggestion = .loading
+        // Splits what's left of the day across the meals left today
         let meal = MealPeriod.current
         let mealsLeft = Double(meal.mealsLeftToday)
         let calories = min(5000, max(300, Int((remaining.calories / mealsLeft).rounded())))

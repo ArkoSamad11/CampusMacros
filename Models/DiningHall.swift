@@ -31,7 +31,7 @@ enum MealPeriod: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    /// How many meals are left today, counting this one. Used to split the day's remaining macros.
+    /// Meals left today, counting this one
     var mealsLeftToday: Int {
         switch self {
         case .breakfast: return 3

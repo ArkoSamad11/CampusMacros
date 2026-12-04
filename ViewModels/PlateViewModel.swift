@@ -12,7 +12,7 @@ import SwiftUI
 final class PlateViewModel {
     private(set) var items: [PlateItem] = []
 
-    /// Macros from plates logged earlier, saved on this device so they survive an app restart.
+    /// Plates logged earlier today, saved on the device so they survive a restart
     private var loggedMacros: Macros = .zero
     private var loggedDate = ""
 
@@ -25,12 +25,15 @@ final class PlateViewModel {
         items.reduce(.zero) { $0 + $1.macros }
     }
 
-    /// What was logged today. Starts over at zero on a new day (Ithaca time).
+    /// Starts over at zero on a new day (Ithaca time)
     var loggedToday: Macros {
-        loggedDate == ithacaDateString() ? loggedMacros : .zero
+        if loggedDate == ithacaDateString() {
+            return loggedMacros
+        }
+        return .zero
     }
 
-    /// Today's logged plates plus whatever is on the plate now. Home compares this to the goals.
+    /// Logged plates plus the current plate, which Home compares to the goals
     var todayTotals: Macros {
         loggedToday + totals
     }
@@ -48,7 +51,7 @@ final class PlateViewModel {
         items.removeAll()
     }
 
-    /// Call after the server has saved the plate: adds it to today's log and empties the plate.
+    /// Adds the plate to today's log and empties it, after the server saves it
     func markPlateLogged() {
         loggedMacros = loggedToday + totals
         loggedDate = ithacaDateString()
@@ -61,17 +64,24 @@ final class PlateViewModel {
     private func loadLog() {
         let defaults = UserDefaults.standard
         loggedDate = defaults.string(forKey: AppStorageKey.loggedDate) ?? ""
-        if let data = defaults.data(forKey: AppStorageKey.loggedMacros),
-           let saved = try? JSONDecoder().decode(Macros.self, from: data) {
-            loggedMacros = saved
+        guard let data = defaults.data(forKey: AppStorageKey.loggedMacros) else {
+            return
+        }
+        do {
+            loggedMacros = try JSONDecoder().decode(Macros.self, from: data)
+        } catch {
+            print("Error in PlateViewModel.loadLog: \(error)")
         }
     }
 
     private func saveLog() {
         let defaults = UserDefaults.standard
         defaults.set(loggedDate, forKey: AppStorageKey.loggedDate)
-        if let data = try? JSONEncoder().encode(loggedMacros) {
+        do {
+            let data = try JSONEncoder().encode(loggedMacros)
             defaults.set(data, forKey: AppStorageKey.loggedMacros)
+        } catch {
+            print("Error in PlateViewModel.saveLog: \(error)")
         }
     }
 }

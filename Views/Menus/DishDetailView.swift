@@ -61,7 +61,7 @@ struct DishDetailView: View {
     /// Looks up the dish's nutrition first when it's missing, so the plate totals include it
     private func addToPlate() async {
         var dishToAdd = dish
-        if dish.macros == nil && backend.session != nil {
+        if dish.macros == nil {
             isAdding = true
             do {
                 dishToAdd = try await backend.lookUpNutrition(for: dish)

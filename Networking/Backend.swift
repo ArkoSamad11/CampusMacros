@@ -66,9 +66,9 @@ final class Backend: MenuService {
 
     // MARK: - Nutrition
 
-    /// Asks the server to look up a dish's nutrition, which it saves for next time
+    /// Asks the server to look up a menu dish's nutrition, which it saves for next time
     func lookUpNutrition(for dish: Dish) async throws -> Dish {
-        let food: FoodLookup = try await post("api/foods/lookup/", body: FoodLookupRequest(name: dish.name), authorize: true)
+        let food: FoodLookup = try await post("api/foods/\(dish.id)/nutrition/", authorize: false)
         return Dish(
             id: dish.id,
             name: dish.name,
@@ -263,10 +263,6 @@ private struct TokenRefresh: Decodable {
     let sessionToken: String
     let sessionExpiration: Int
     let refreshToken: String
-}
-
-private struct FoodLookupRequest: Encodable {
-    let name: String
 }
 
 private struct FoodLookup: Decodable {

@@ -9,8 +9,8 @@ from werkzeug.exceptions import HTTPException
 import auth
 import chatbot
 import gemini
-from db import DiningHall, Food, MealPlan, MealPlanItem, Menu, User, db
-from nutrition import look_up_food
+from db import DiningHall, Food, MealPlan, MealPlanItem, Menu, MenuItem, User, db
+from nutrition import add_nutrition, look_up_food
 from planner import SERVING_OPTIONS
 from utils import parse_date
 
@@ -175,6 +175,23 @@ def lookup_food():
         return failure_response(str(error), 502)
     if food.calories is None:
         return failure_response(f"No reliable nutrition data was found for {name}.")
+    return success_response(food.serialize())
+
+
+@app.route("/api/foods/<int:food_id>/nutrition/", methods=["POST"])
+def find_menu_food_nutrition(food_id):
+    # looks up nutrition for a dish on a dining hall menu, which anyone can do since each dish is searched only once
+    food = db.session.get(Food, food_id)
+    if food is None or MenuItem.query.filter_by(food_id=food_id).first() is None:
+        return failure_response("Dish not found on any menu.")
+
+    if not food.checked:
+        try:
+            add_nutrition(food)
+        except gemini.GeminiError as error:
+            return failure_response(str(error), 502)
+    if food.calories is None:
+        return failure_response(f"No reliable nutrition data was found for {food.name}.")
     return success_response(food.serialize())
 
 

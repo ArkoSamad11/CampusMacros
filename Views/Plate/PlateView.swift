@@ -33,7 +33,7 @@ struct PlateView: View {
                                     if item.dish.macros != nil {
                                         MacroChipRow(macros: item.macros)
                                     } else {
-                                        Text("Nutrition not available. Log in to look it up.")
+                                        Text("No nutrition data was found for this dish.")
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
                                     }

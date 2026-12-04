@@ -9,6 +9,16 @@ func portionLabel(_ portion: Double) -> String {
     portion == 0.5 ? "½×" : "\(portion.formatted())×"
 }
 
+/// YYYY-MM-DD in Ithaca, which is the date the API uses for menus and meal plans.
+func ithacaDateString(from date: Date = .now) -> String {
+    let formatter = DateFormatter()
+    formatter.calendar = Calendar(identifier: .gregorian)
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.timeZone = TimeZone(identifier: "America/New_York")
+    formatter.dateFormat = "yyyy-MM-dd"
+    return formatter.string(from: date)
+}
+
 extension Double {
     /// Rounds to a whole number for display: 41.6 -> "42"
     var rounded0: String { String(Int(self.rounded())) }

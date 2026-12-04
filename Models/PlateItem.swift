@@ -10,5 +10,5 @@ struct PlateItem: Identifiable {
     var portion: Double          // 0.5, 1.0, 1.5, 2.0 ...
 
     /// Macros after applying the portion multiplier.
-    var macros: Macros { dish.macros.scaled(by: portion) }
+    var macros: Macros { dish.macros?.scaled(by: portion) ?? .zero }
 }

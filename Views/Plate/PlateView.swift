@@ -1,20 +1,24 @@
 //
 //  PlateView.swift
-//  Tab 3: the running plate. Shows what you've added, its macro total vs. goals,
-//  and lets you remove items.
+//  The running plate. "Log this plate" saves it on the server for the signed-in user.
 //
 import SwiftUI
 
 struct PlateView: View {
     @Environment(PlateViewModel.self) private var plate
+    @Environment(Backend.self) private var backend
+    @State private var isLogging = false
+    @State private var logError: String?
 
     var body: some View {
         NavigationStack {
             Group {
                 if plate.items.isEmpty {
-                    ContentUnavailableView("Your plate is empty",
-                                           systemImage: "fork.knife",
-                                           description: Text("Add dishes from a menu to see your running macro total."))
+                    ContentUnavailableView(
+                        "Your plate is empty",
+                        systemImage: "fork.knife",
+                        description: Text("Add dishes from a menu to see your running macro total.")
+                    )
                 } else {
                     List {
                         Section("On your plate") {
@@ -29,7 +33,7 @@ struct PlateView: View {
                                 }
                                 .padding(.vertical, 4)
                             }
-                            .onDelete(perform: plate.remove(at:)) // swipe left to delete
+                            .onDelete(perform: plate.remove(at:))
                         }
 
                         Section {
@@ -38,15 +42,62 @@ struct PlateView: View {
                         }
 
                         Section {
-                            Button("Log this plate") {
-                                // TODO (week 2): save to the on-device food log, then clear.
-                                plate.clear()
+                            Button {
+                                Task { await logPlate() }
+                            } label: {
+                                if isLogging {
+                                    ProgressView()
+                                } else {
+                                    Text("Log this plate")
+                                }
                             }
+                            .disabled(isLogging)
                         }
                     }
                 }
             }
             .navigationTitle("Plate")
+            .alert("Couldn't log plate", isPresented: Binding(
+                get: { logError != nil },
+                set: { if !$0 { logError = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(logError ?? "")
+            }
         }
+    }
+
+    private func logPlate() async {
+        guard backend.session != nil else {
+            logError = "Log in on the Profile tab to save this plate."
+            return
+        }
+        let items = plate.items.map { MealPlanItemDraft(foodId: $0.dish.id, servings: $0.portion) }
+        guard !items.isEmpty else { return }
+
+        isLogging = true
+        let meal = MealPeriod.current.displayName
+        let date = ithacaDateString()
+        let name = "\(meal) \(date)"
+        do {
+            try await store(name: name, date: date, items: items)
+            plate.clear()
+        } catch let error as APIError where error.statusCode == 409 {
+            let stamped = "\(name) \(Date.now.formatted(date: .omitted, time: .shortened))"
+            do {
+                try await store(name: String(stamped.prefix(80)), date: date, items: items)
+                plate.clear()
+            } catch {
+                logError = error.localizedDescription
+            }
+        } catch {
+            logError = error.localizedDescription
+        }
+        isLogging = false
+    }
+
+    private func store(name: String, date: String, items: [MealPlanItemDraft]) async throws {
+        _ = try await backend.createMealPlan(name: name, date: date, items: items)
     }
 }

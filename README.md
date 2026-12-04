@@ -2,6 +2,13 @@
 
 **CampusMacros helps Cornell students eat to their goals: live dining hall menus with nutrition, plus an AI assistant that builds meals for a calorie target.**
 
+## Contents
+
+- [Screenshots](#screenshots)
+- [Description](#description)
+- [How CampusMacros meets the requirements](#how-campusmacros-meets-the-requirements)
+- [Early design sketch](#early-design-sketch)
+
 ## Screenshots
 
 _To be added: screenshots of the app's main features._

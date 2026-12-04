@@ -58,7 +58,7 @@ struct DishDetailView: View {
         }
     }
 
-    /// Looks up the dish's nutrition first when it's missing, so the plate totals include it
+    /// Looks up the dish's nutrition first when it's missing, so the plate totals include it.
     private func addToPlate() async {
         var dishToAdd = dish
         if dish.macros == nil {

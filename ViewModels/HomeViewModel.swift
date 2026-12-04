@@ -66,7 +66,7 @@ final class HomeViewModel {
 
         let previous = suggestion
         suggestion = .loading
-        // Splits what's left of the day across the meals left today
+        // Splits what's left of the day across the meals left today.
         let meal = MealPeriod.current
         let mealsLeft = Double(meal.mealsLeftToday)
         let calories = min(5000, max(300, Int((remaining.calories / mealsLeft).rounded())))

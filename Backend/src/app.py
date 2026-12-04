@@ -30,10 +30,12 @@ MAX_HISTORY = 10
 
 
 def success_response(data, code=200):
+    # returns the data as JSON with a status code
     return jsonify(data), code
 
 
 def failure_response(message, code=404):
+    # returns an error message as JSON with a status code
     return jsonify({"error": message}), code
 
 
@@ -77,7 +79,9 @@ def register():
     db.session.add(user)
     db.session.commit()
     session = auth.start_session(user)
-    return success_response({"user": user.serialize(), **session.serialize()}, 201)
+    data = session.serialize()
+    data["user"] = user.serialize()
+    return success_response(data, 201)
 
 
 @app.route("/api/login/", methods=["POST"])
@@ -93,14 +97,18 @@ def login():
     if user is None or not auth.password_matches(user, password):
         return failure_response("Incorrect username or password.", 401)
     session = auth.start_session(user)
-    return success_response({"user": user.serialize(), **session.serialize()})
+    data = session.serialize()
+    data["user"] = user.serialize()
+    return success_response(data)
 
 
 @app.route("/api/session/", methods=["POST"])
 def refresh_session():
     # gives a session new tokens in exchange for its refresh token
     refresh_token = auth.bearer_token()
-    session = auth.renew_session(refresh_token) if refresh_token else None
+    session = None
+    if refresh_token:
+        session = auth.renew_session(refresh_token)
     if session is None:
         return failure_response("Invalid refresh token. Please log in again.", 401)
     return success_response(session.serialize())

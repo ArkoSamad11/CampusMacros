@@ -12,10 +12,12 @@ SESSION_SECONDS = 24 * 60 * 60
 
 
 def hash_password(password):
+    # returns a salted hash so the password itself is never saved
     return generate_password_hash(password)
 
 
 def password_matches(user, password):
+    # checks a password against the user's saved hash
     return check_password_hash(user.password_digest, password)
 
 

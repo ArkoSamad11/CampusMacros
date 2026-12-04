@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor, wait
 import requests
 
 import gemini
-from db import Food, db
+from db import MACROS, Food, db
 
 USDA_SEARCH_URL = "https://api.nal.usda.gov/fdc/v1/foods/search"
 USDA_DATA_TYPES = ["Foundation", "SR Legacy", "Survey (FNDDS)", "Branded"]
@@ -21,6 +21,7 @@ SEARCH_THREADS = 10
 
 
 def words(text):
+    # returns the lowercase words and numbers in the text
     return re.findall(r"[a-z0-9]+", text.lower())
 
 
@@ -54,11 +55,10 @@ def add_nutrition_to_foods(foods, time_limit):
     # searches for many foods at once, and any not done within time_limit seconds are tried next time
     pool = ThreadPoolExecutor(max_workers=SEARCH_THREADS)
     searches = []
-    for food in foods:
-        searches.append((food, pool.submit(find_nutrition, food.name)))
-
     futures = []
-    for food, search in searches:
+    for food in foods:
+        search = pool.submit(find_nutrition, food.name)
+        searches.append((food, search))
         futures.append(search)
     wait(futures, timeout=time_limit)
     pool.shutdown(wait=False, cancel_futures=True)
@@ -158,7 +158,7 @@ def is_believable(nutrition):
     # protein and carbs have 4 calories per gram and fat has 9, so the macros should roughly add up to the calories
     if not isinstance(nutrition.get("serving"), str) or not nutrition["serving"].strip():
         return False
-    for macro in ("calories", "protein", "carbs", "fat"):
+    for macro in MACROS:
         value = nutrition.get(macro)
         if not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0:
             return False

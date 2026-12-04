@@ -4,7 +4,7 @@
 //
 import Foundation
 
-/// Where the nutrition numbers came from. Shown in the UI so users know how much to trust them.
+/// Where the nutrition numbers came from.
 enum NutritionSource: String, Codable, Hashable {
     case usda
     case ai
@@ -13,13 +13,6 @@ enum NutritionSource: String, Codable, Hashable {
     init(from decoder: Decoder) throws {
         let raw = try decoder.singleValueContainer().decode(String.self)
         self = NutritionSource(rawValue: raw) ?? .ai
-    }
-
-    var label: String {
-        switch self {
-        case .usda: return "Matched to USDA data"
-        case .ai: return "AI estimate"
-        }
     }
 }
 
@@ -35,8 +28,4 @@ struct Dish: Codable, Identifiable, Hashable {
 
     /// The same food can appear at more than one station. Lists use this so each row stays unique.
     var rowID: String { "\(id)|\(station)|\(name)" }
-
-    var isEstimate: Bool { source == .ai }
-
-    var servingLabel: String { servingDescription ?? "1 serving" }
 }

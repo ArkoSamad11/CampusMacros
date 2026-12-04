@@ -31,7 +31,7 @@ enum MealPeriod: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    /// Meals left today, counting this one
+    /// Meals left today, counting this one.
     var mealsLeftToday: Int {
         switch self {
         case .breakfast: return 3

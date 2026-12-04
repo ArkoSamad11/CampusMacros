@@ -12,7 +12,7 @@ import SwiftUI
 final class PlateViewModel {
     private(set) var items: [PlateItem] = []
 
-    /// Plates logged earlier today, saved on the device so they survive a restart
+    /// Plates logged earlier today, saved on the device so they survive a restart.
     private var loggedMacros: Macros = .zero
     private var loggedDate = ""
 
@@ -25,7 +25,7 @@ final class PlateViewModel {
         items.reduce(.zero) { $0 + $1.macros }
     }
 
-    /// Starts over at zero on a new day (Ithaca time)
+    /// Starts over at zero on a new day (Ithaca time).
     var loggedToday: Macros {
         if loggedDate == ithacaDateString() {
             return loggedMacros
@@ -33,7 +33,7 @@ final class PlateViewModel {
         return .zero
     }
 
-    /// Logged plates plus the current plate, which Home compares to the goals
+    /// Logged plates plus the current plate, which Home compares to the goals.
     var todayTotals: Macros {
         loggedToday + totals
     }
@@ -51,7 +51,7 @@ final class PlateViewModel {
         items.removeAll()
     }
 
-    /// Adds the plate to today's log and empties it, after the server saves it
+    /// Adds the plate to today's log and empties it, after the server saves it.
     func markPlateLogged() {
         loggedMacros = loggedToday + totals
         loggedDate = ithacaDateString()

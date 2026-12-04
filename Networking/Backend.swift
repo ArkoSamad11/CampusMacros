@@ -66,7 +66,7 @@ final class Backend: MenuService {
 
     // MARK: - Nutrition
 
-    /// Asks the server to look up a menu dish's nutrition, which it saves for next time
+    /// Asks the server to look up a menu dish's nutrition, which it saves for next time.
     func lookUpNutrition(for dish: Dish) async throws -> Dish {
         let food: FoodLookup = try await post("api/foods/\(dish.id)/nutrition/", authorize: false)
         return Dish(

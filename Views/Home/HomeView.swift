@@ -168,7 +168,7 @@ private struct AssistantResultView: View {
     let onAdd: (SuggestedMeal) -> Void
     let onSave: (SuggestedMeal) -> Void
 
-    /// Reads the reply as Markdown so **bold** names show in bold, keeping its line breaks
+    /// Reads the reply as Markdown so **bold** names show in bold, keeping its line breaks.
     private var formattedReply: AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         do {

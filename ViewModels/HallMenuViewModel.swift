@@ -43,7 +43,7 @@ final class HallMenuViewModel {
         }
     }
 
-    /// Station keeps the order the dining hall lists the dishes in
+    /// Station keeps the order the dining hall lists the dishes in.
     func visibleDishes(from dishes: [Dish]) -> [Dish] {
         switch sortOption {
         case .station:

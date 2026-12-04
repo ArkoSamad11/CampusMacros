@@ -11,7 +11,7 @@ enum APIConfig {
 
     static let baseURL = findBaseURL()
 
-    /// Uses the -APIBaseURL launch argument, then APIBaseURL in Info.plist, then localhost
+    /// Uses the -APIBaseURL launch argument, then APIBaseURL in Info.plist, then localhost.
     private static func findBaseURL() -> URL {
         if let text = UserDefaults.standard.string(forKey: "APIBaseURL"), let url = makeURL(from: text) {
             return url

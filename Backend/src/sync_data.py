@@ -23,6 +23,7 @@ def update_menus():
 
 
 def main():
+    # runs the command given on the command line
     command = sys.argv[1] if len(sys.argv) > 1 else None
     with app.app_context():
         if command == "menus":

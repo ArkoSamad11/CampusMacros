@@ -38,6 +38,7 @@ if api_key:
 
 
 class GeminiError(Exception):
+    # raised when Gemini can't answer, with a message the app can show
     pass
 
 

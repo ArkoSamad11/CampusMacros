@@ -7,7 +7,7 @@ import Foundation
 enum Recommender {
     static let maxResults = 10
 
-    /// Same word lists as Backend/src/planner.py, so condiments and toppings aren't recommended
+    /// Same word lists as Backend/src/planner.py, so condiments and toppings aren't recommended.
     private static let skipWords: [String] = [
         "grated", "shredded", "crumbled", "diced", "assorted", "station", "service", "bar", "choice", "own",
     ]
@@ -30,7 +30,7 @@ enum Recommender {
         return Array(ranked.prefix(maxResults))
     }
 
-    /// True for names like "House Dressing" (last word) or "Grated Parmesan Cheese" (any word)
+    /// True for names like "House Dressing" (last word) or "Grated Parmesan Cheese" (any word).
     static func isCondiment(_ name: String) -> Bool {
         let words = name.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted)
         var nonEmptyWords: [String] = []

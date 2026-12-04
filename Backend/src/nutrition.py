@@ -3,7 +3,6 @@
 # 2. USDA FoodData Central
 # 3. a Gemini web search, only when USDA has no match
 
-import logging
 import os
 import re
 
@@ -44,25 +43,24 @@ def look_up_food(name):
 
 def add_nutrition(food, use_web=True):
     # searches USDA and then the web, and saves whatever is found on the food
-    # a food is left unchecked so a later run retries it when nothing was found and a search couldn't run:
-    # USDA failed, or the web search was skipped with use_web=False
-    # returns True once the food is checked
+    # if a search couldn't run, the food is left unchecked so the next sync tries it again
     usda_failed = False
     try:
         nutrition = search_usda(food.name)
     except requests.RequestException as error:
-        # USDA is down or DEMO_KEY's hourly limit is used up, so try the web search instead
-        logging.warning("USDA search failed for %s: %s", food.name, error)
-        usda_failed = True
+        print(f"USDA search failed for {food.name}: {error}")
         nutrition = None
+        usda_failed = True
 
-    if nutrition is None and use_web:
+    if nutrition is None:
+        if not use_web:
+            return
         nutrition = gemini.search_nutrition(food.name)
         if nutrition is not None and not is_believable(nutrition):
             nutrition = None
+        if nutrition is None and usda_failed:
+            return
 
-    if nutrition is None and (usda_failed or not use_web):
-        return False
     if nutrition is not None:
         food.serving = nutrition["serving"]
         food.calories = nutrition["calories"]
@@ -73,7 +71,6 @@ def add_nutrition(food, use_web=True):
         food.source_name = nutrition["source_name"]
     food.checked = True
     db.session.commit()
-    return True
 
 
 def search_usda(name):

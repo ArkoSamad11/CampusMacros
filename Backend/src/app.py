@@ -308,5 +308,6 @@ def chat():
 
 
 if __name__ == "__main__":
-    # HOST=0.0.0.0 lets a phone on the same Wi-Fi reach this dev server
-    app.run(host=os.environ.get("HOST", "127.0.0.1"), port=8000, debug=True)
+    # set HOST to 0.0.0.0 so a phone on the same Wi-Fi can reach this server
+    host = os.environ.get("HOST", "127.0.0.1")
+    app.run(host=host, port=8000, debug=True)

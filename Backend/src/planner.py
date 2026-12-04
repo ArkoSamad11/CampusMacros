@@ -37,7 +37,10 @@ def plan_meal(foods, calories, min_protein=0, stay_under=False):
     # returns the best plate as (food, servings) pairs, or None if nothing works
     # the plate needs min_protein grams of protein, and at least 15% of its calories from protein when possible
     # when stay_under is True, the plate can't go over the calorie goal
-    dishes = [food for food in foods if food.calories is not None and food.calories >= 30 and not is_condiment(food.name)]
+    dishes = []
+    for food in foods:
+        if food.calories is not None and food.calories >= 30 and not is_condiment(food.name):
+            dishes.append(food)
     candidates = pick_candidates(dishes)
 
     balanced_protein = max(min_protein, MIN_PROTEIN_SHARE * calories / 4)

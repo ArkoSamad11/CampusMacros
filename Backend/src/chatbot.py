@@ -109,7 +109,8 @@ def answer(message, history):
                     foods[item.food.id] = item.food
             plate = plan_meal(list(foods.values()), calories, min_protein, stay_under)
             if plate is None:
-                results.append({"hall": dining_hall.name, "error": "Not enough dishes with nutrition data for this goal."})
+                error = "Not enough dishes with nutrition data for this goal."
+                results.append({"hall": dining_hall.name, "error": error})
                 continue
             plan = describe_plate(plate)
             plan["hall"] = dining_hall.name

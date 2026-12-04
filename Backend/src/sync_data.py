@@ -1,9 +1,9 @@
 # background jobs that keep the database up to date, which docker-compose.yml runs every 15 minutes
 
+import random
 import sys
 
 import requests
-from sqlalchemy import func
 
 import gemini
 from app import app
@@ -29,28 +29,31 @@ def update_menus():
 
 def update_nutrition(limit):
     # looks up nutrition for foods on upcoming menus that haven't been searched yet
-    # foods are picked in random order so ones still waiting on the web search don't block the rest
-    # if the web search fails, the rest of the run uses USDA only instead of stopping
-    upcoming = (
-        db.session.query(Food.id).join(MenuItem).join(Menu)
+    foods = (
+        Food.query.join(MenuItem).join(Menu)
         .filter(Food.checked.is_(False), Menu.date >= today())
         .distinct()
+        .all()
     )
-    foods = Food.query.filter(Food.id.in_(upcoming)).order_by(func.random()).limit(limit).all()
+    # shuffles the foods so ones still waiting on the web search don't block the rest
+    random.shuffle(foods)
+    foods = foods[:limit]
 
     use_web = True
     found = 0
     for food in foods:
         try:
-            checked = add_nutrition(food, use_web)
+            add_nutrition(food, use_web)
         except gemini.GeminiError as error:
             db.session.rollback()
-            print(f"Web search unavailable, so the rest of this run uses USDA only: {error}")
+            print(f"The web search isn't working, so the rest of this run only uses USDA: {error}")
             use_web = False
-            checked = False
+
         if food.calories is not None:
             found += 1
-        print(f"{food.name}: {food.source or ('not found' if checked else 'retry later')}")
+            print(f"{food.name}: {food.source}")
+        else:
+            print(f"{food.name}: not found")
     print(f"Checked {len(foods)} foods and found nutrition for {found}.")
 
 

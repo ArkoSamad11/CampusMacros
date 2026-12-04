@@ -17,7 +17,7 @@ MIN_PROTEIN_SHARE = 0.15
 
 # toppings, condiments, and menu headings are skipped because they aren't meals
 # they're found by a word anywhere in the name ("Grated Parmesan Cheese") or by the last word ("Ranch Dressing")
-SKIP_WORDS = {"grated", "shredded", "crumbled", "diced", "assorted", "station", "service", "bar"}
+SKIP_WORDS = {"grated", "shredded", "crumbled", "diced", "assorted", "station", "service", "bar", "choice", "own"}
 CONDIMENT_LAST_WORDS = {
     "dressing", "vinaigrette", "sauce", "gravy", "salsa", "relish", "ketchup", "mustard", "mayonnaise",
     "syrup", "honey", "jam", "jelly", "butter", "topping", "toppings", "croutons", "sprinkles",

@@ -9,7 +9,7 @@ enum Recommender {
 
     /// Same word lists as Backend/src/planner.py, so condiments and toppings aren't recommended
     private static let skipWords: [String] = [
-        "grated", "shredded", "crumbled", "diced", "assorted", "station", "service", "bar",
+        "grated", "shredded", "crumbled", "diced", "assorted", "station", "service", "bar", "choice", "own",
     ]
     private static let condimentLastWords: [String] = [
         "dressing", "vinaigrette", "sauce", "gravy", "salsa", "relish", "ketchup", "mustard", "mayonnaise",

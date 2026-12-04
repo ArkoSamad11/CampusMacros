@@ -1,6 +1,6 @@
 """
 The CampusMacros chatbot. Gemini writes the replies, and it can call three Python
-functions (tools) to read menus, look up nutrition and build meals from our database.
+functions (tools) to read menus, look up nutrition, and build meals from our database.
 """
 
 import gemini
@@ -9,26 +9,26 @@ from nutrition import look_up_food
 from planner import plan_meal
 from utils import clock_time, now_in_ithaca, parse_date
 
-INSTRUCTIONS = """You are CampusMacros, a friendly nutrition assistant for Cornell University dining halls.
-It is {now} in Ithaca right now.
+INSTRUCTIONS = """ You are CampusMacros, a friendly nutrition assistant for Cornell University dining halls.
+It is {now} in Ithaca.
 
 Use the tools instead of guessing:
 - look_up_calories for any question about a food's calories or macros. Give the per-serving numbers
   it returns along with the serving size. If the user asked about a different amount, scale the
-  numbers and say so. Call the source "USDA data" when it is usda and "an estimate from a web search"
-  when it is ai.
+  numbers and say so. Call the source "USDA data" when it is USDA and "an estimate from a web search"
+  when it is AI.
 - get_menu for questions about what dining halls are serving.
 - build_meal when the user wants a meal for a calorie goal. Set stay_under to true only for a hard
   limit such as "under 800" or "at most 800". "~800" or "about 800" means false. Use 0 for
   min_protein unless the user asks for protein.
 
-Campus areas are north, west and central. Pass an empty string for a campus area, hall or date the
+Campus areas are north, west, and central. Pass an empty string for a campus area, hall, or date the
 user did not mention. An empty date means today. If the user does not name a meal, pick the next
 meal based on the current time.
 
 Follow-up messages usually change one detail of the previous request. For example, after
 "~800 calorie dinner on North Campus", the message "what about West Campus?" means an ~800 calorie
-dinner on West Campus. Keep the earlier calorie goal, protein goal, meal and date unless the user
+dinner on West Campus. Keep the earlier calorie goal, protein goal, meal, and date unless the user
 changes them.
 
 Only recommend dishes that a tool returned, and use the totals the tool calculated. If a tool
@@ -39,14 +39,11 @@ How to write replies:
 - The app shows every build_meal plan as a card with its dishes, so do not list the dishes again.
   Give one line per dining hall with its total calories and protein, and name halls with no match.
 - Use plain text. You may bold a hall or food name with **double asterisks**, but do not use
-  headings, tables or numbered lists."""
-
+  headings, tables, or numbered lists."""
 
 def answer(message, history):
-    """
-    Returns (reply, meal_plans). `meal_plans` holds every meal build_meal suggested
-    during this message, so the app can let the user save one.
-    """
+   # returns (reply, meal_plans). `meal_plans` holds every meal build_meal suggested
+   # during this message, so the app can let the user save one.
     meal_plans = []
 
     def look_up_calories(food: str) -> dict:
@@ -60,11 +57,9 @@ def answer(message, history):
         return found.serialize()
 
     def get_menu(campus_area: str, hall: str, meal: str, date: str) -> dict:
-        """
-        Lists the dishes served at Cornell dining halls, grouped by station.
-        campus_area is "north", "west", "central" or "". hall is part of a hall name or "".
-        meal is "breakfast", "lunch" or "dinner". date is YYYY-MM-DD or "" for today.
-        """
+        # Lists the dishes served at Cornell dining halls, grouped by station.
+        # campus_area is "north", "west", "central," or "". hall is part of a hall name or "".
+        # meal is "breakfast", "lunch" or "dinner". date is YYYY-MM-DD or "" for today.
         try:
             day, meal, menus = find_menus(campus_area, hall, meal, date)
         except ValueError as error:
@@ -88,14 +83,12 @@ def answer(message, history):
     def build_meal(
         campus_area: str, hall: str, meal: str, date: str, calories: int, min_protein: int, stay_under: bool
     ) -> dict:
-        """
-        Builds a meal from real dining hall dishes that is close to a calorie goal.
-        Returns one plan for each matching dining hall.
-        campus_area is "north", "west", "central" or "". hall is part of a hall name or "".
-        meal is "breakfast", "lunch" or "dinner". date is YYYY-MM-DD or "" for today.
-        calories is the calorie goal, min_protein is the minimum grams of protein, and
-        stay_under is true when the calorie goal is a hard limit.
-        """
+        # builds a meal from real dining hall dishes that closely matches a calorie goal.
+        # returns one plan for each matching dining hall.
+        # campus_area is "north", "west", "central", or "". hall is part of a hall name or "".
+        # meal is "breakfast", "lunch,", or "dinner". date is YYYY-MM-DD or "" for today.
+        # calories is the calorie goal, min_protein is the minimum grams of protein, and
+        # stay_under is true when the calorie goal is a hard limit.
         if not 100 <= calories <= 5000 or not 0 <= min_protein <= 300:
             return {"error": "Use a calorie goal between 100 and 5000 and a protein goal up to 300 g."}
         try:
@@ -128,7 +121,7 @@ def answer(message, history):
 
 
 def find_menus(campus_area, hall, meal, date):
-    """Returns (date, meal, menus) for the requested place and time. Raises ValueError for bad input."""
+    # returns (date, meal, menus) for the requested place and time. Raises ValueError for bad input.
     meal = meal.lower()
     if meal not in ("breakfast", "lunch", "dinner"):
         raise ValueError("The meal must be breakfast, lunch or dinner.")

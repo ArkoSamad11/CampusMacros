@@ -4,6 +4,7 @@ import os
 import time
 
 from flask import Flask, jsonify, request
+from werkzeug.exceptions import HTTPException
 
 import auth
 import chatbot
@@ -42,6 +43,18 @@ def read_body():
     if not isinstance(body, dict):
         return {}
     return body
+
+
+@app.errorhandler(HTTPException)
+def http_error(error):
+    # returns errors like an unknown route or a wrong method as JSON instead of an HTML page
+    return failure_response(error.name, error.code)
+
+
+@app.errorhandler(500)
+def server_error(error):
+    # returns unexpected crashes as JSON instead of an HTML page
+    return failure_response("Something went wrong on the server.", 500)
 
 
 # users

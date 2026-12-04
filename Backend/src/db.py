@@ -38,7 +38,7 @@ class UserSession(db.Model):
 
     __tablename__ = "user_sessions"
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
-    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
     session_token = db.Column(db.String, nullable=False, unique=True)
     refresh_token = db.Column(db.String, nullable=False, unique=True)
     expires_at = db.Column(db.Integer, nullable=False)  # Unix time in seconds
@@ -95,7 +95,7 @@ class Menu(db.Model):
 
     __tablename__ = "menus"
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
-    hall_id = db.Column(db.Integer, db.ForeignKey("dining_halls.id"), nullable=False)
+    hall_id = db.Column(db.Integer, db.ForeignKey("dining_halls.id"), nullable=False, index=True)
     date = db.Column(db.String, nullable=False, index=True)  # YYYY-MM-DD in Ithaca
     meal = db.Column(db.String, nullable=False)  # "breakfast", "lunch" or "dinner"
     start_time = db.Column(db.Integer, nullable=False)  # Unix time in seconds
@@ -116,8 +116,8 @@ class MenuItem(db.Model):
 
     __tablename__ = "menu_items"
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
-    menu_id = db.Column(db.Integer, db.ForeignKey("menus.id"), nullable=False)
-    food_id = db.Column(db.Integer, db.ForeignKey("foods.id"), nullable=False)
+    menu_id = db.Column(db.Integer, db.ForeignKey("menus.id"), nullable=False, index=True)
+    food_id = db.Column(db.Integer, db.ForeignKey("foods.id"), nullable=False, index=True)
     station = db.Column(db.String, nullable=False)
     menu = db.relationship("Menu", back_populates="items")
     food = db.relationship("Food", back_populates="menu_items")
@@ -204,8 +204,8 @@ class MealPlanItem(db.Model):
 
     __tablename__ = "meal_plan_items"
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
-    meal_plan_id = db.Column(db.Integer, db.ForeignKey("meal_plans.id"), nullable=False)
-    food_id = db.Column(db.Integer, db.ForeignKey("foods.id"), nullable=False)
+    meal_plan_id = db.Column(db.Integer, db.ForeignKey("meal_plans.id"), nullable=False, index=True)
+    food_id = db.Column(db.Integer, db.ForeignKey("foods.id"), nullable=False, index=True)
     servings = db.Column(db.Float, nullable=False)
     meal_plan = db.relationship("MealPlan", back_populates="items")
     food = db.relationship("Food")

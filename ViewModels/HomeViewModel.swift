@@ -55,6 +55,7 @@ final class HomeViewModel {
     }
 
     /// One assistant reply per signed-in user until the user pulls to refresh.
+    /// `remaining` is what's left for the whole day, so it's split across the meals left today.
     /// The calorie request stays inside the range the chatbot's meal tool accepts.
     func loadSuggestion(remaining: Macros, backend: Backend, isRefresh: Bool = false) async {
         guard let userID = backend.session?.userId else {
@@ -66,10 +67,11 @@ final class HomeViewModel {
 
         let previous = suggestion
         suggestion = .loading
-        let calories = min(5000, max(400, Int(remaining.calories.rounded())))
-        let protein = min(300, max(0, Int(remaining.protein.rounded())))
-        let meal = MealPeriod.current.rawValue
-        let message = "Suggest a \(meal) close to \(calories) calories with at least \(protein) g protein from dining halls that are open now."
+        let meal = MealPeriod.current
+        let mealsLeft = Double(meal.mealsLeftToday)
+        let calories = min(5000, max(300, Int((remaining.calories / mealsLeft).rounded())))
+        let protein = min(300, max(0, Int((remaining.protein / mealsLeft).rounded())))
+        let message = "Suggest a \(meal.rawValue) close to \(calories) calories with at least \(protein) g protein from dining halls that are open now."
 
         do {
             suggestion = .loaded(try await backend.chat(message: message))

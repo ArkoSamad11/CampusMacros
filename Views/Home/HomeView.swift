@@ -1,6 +1,6 @@
 //
 //  HomeView.swift
-//  Today's plate, dishes ranked from live menus, and an assistant suggestion when logged in.
+//  Today's progress, dishes ranked from live menus, and an assistant suggestion when logged in.
 //
 import SwiftUI
 
@@ -17,8 +17,9 @@ struct HomeView: View {
     @AppStorage(AppStorageKey.carbGoal) private var carbGoal = GoalDefaults.carbs
     @AppStorage(AppStorageKey.fatGoal) private var fatGoal = GoalDefaults.fat
 
+    /// What's left of today's goals after logged plates and the current plate.
     private var remaining: Macros {
-        let eaten = plate.totals
+        let eaten = plate.todayTotals
         return Macros(calories: Double(calorieGoal) - eaten.calories,
                       protein: Double(proteinGoal) - eaten.protein,
                       carbs: Double(carbGoal) - eaten.carbs,
@@ -29,7 +30,7 @@ struct HomeView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    GoalsSummaryCard(title: "Today's plate vs. goals", consumed: plate.totals)
+                    GoalsSummaryCard(title: "Today vs. goals", consumed: plate.todayTotals)
 
                     Text("Recommended for you")
                         .font(.title3.bold())
@@ -168,9 +169,16 @@ private struct AssistantResultView: View {
     let onAdd: (SuggestedMeal) -> Void
     let onSave: (SuggestedMeal) -> Void
 
+    /// The chatbot bolds hall and food names with **double asterisks**, so the reply is read as Markdown.
+    /// Line breaks are kept so its bullet lines stay on separate lines.
+    private var formattedReply: AttributedString {
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        return (try? AttributedString(markdown: result.reply, options: options)) ?? AttributedString(result.reply)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(result.reply)
+            Text(formattedReply)
                 .font(.body)
                 .textSelection(.enabled)
 

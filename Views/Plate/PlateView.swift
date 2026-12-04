@@ -1,6 +1,6 @@
 //
 //  PlateView.swift
-//  The running plate. "Log this plate" saves it on the server for the signed-in user.
+//  The running plate. "Log this plate" saves it on the server and adds it to today's totals.
 //
 import SwiftUI
 
@@ -9,6 +9,7 @@ struct PlateView: View {
     @Environment(Backend.self) private var backend
     @State private var isLogging = false
     @State private var logError: String?
+    @State private var didLog = false
 
     var body: some View {
         NavigationStack {
@@ -65,6 +66,11 @@ struct PlateView: View {
             } message: {
                 Text(logError ?? "")
             }
+            .alert("Plate logged", isPresented: $didLog) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("It's saved to your account and added to today's totals on Home.")
+            }
         }
     }
 
@@ -82,12 +88,14 @@ struct PlateView: View {
         let name = "\(meal) \(date)"
         do {
             try await store(name: name, date: date, items: items)
-            plate.clear()
+            plate.markPlateLogged()
+            didLog = true
         } catch let error as APIError where error.statusCode == 409 {
             let stamped = "\(name) \(Date.now.formatted(date: .omitted, time: .shortened))"
             do {
                 try await store(name: String(stamped.prefix(80)), date: date, items: items)
-                plate.clear()
+                plate.markPlateLogged()
+                didLog = true
             } catch {
                 logError = error.localizedDescription
             }

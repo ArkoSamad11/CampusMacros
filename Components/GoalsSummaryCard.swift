@@ -1,9 +1,7 @@
 //
 //  GoalsSummaryCard.swift
-//  Progress bars comparing what's on the plate to the user's daily goals.
+//  Progress bars comparing macros eaten to the user's daily goals.
 //  Reads goals straight from @AppStorage, so it updates when the Profile changes.
-//
-//  TODO (week 2): pass in "eaten today (logged) + current plate" instead of just the plate.
 //
 import SwiftUI
 

@@ -1,4 +1,4 @@
-"""Passwords and login sessions, using session tokens sent as `Authorization: Bearer <token>`."""
+# passwords and login sessions, using session tokens sent as Authorization: Bearer <token>
 
 import secrets
 import time

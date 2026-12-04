@@ -1,0 +1,13 @@
+// Shared build settings. Don't put personal values here: copy Local.xcconfig.example
+// to Local.xcconfig (git ignores it) and override them there.
+
+// The backend the app talks to. It goes into Info.plist as APIBaseURL.
+// "//" starts a comment in xcconfig files, so URLs are written as http:/$()/host.
+// localhost works from the iOS Simulator only. A real device needs your Mac's
+// LAN address (http:/$()/192.168.1.20:8000) or a deployed https server.
+API_BASE_URL = http:/$()/localhost:8000
+
+// Change this in Local.xcconfig if Xcode says the bundle id is taken when signing for a device.
+PRODUCT_BUNDLE_IDENTIFIER_BASE = org.campusmacros.CampusMacros
+
+#include? "Local.xcconfig"

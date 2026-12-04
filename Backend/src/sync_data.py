@@ -3,6 +3,7 @@
 import sys
 
 import requests
+from sqlalchemy import func
 
 import gemini
 from app import app
@@ -28,20 +29,29 @@ def update_menus():
 
 def update_nutrition(limit):
     # looks up nutrition for foods on upcoming menus that haven't been searched yet
-    foods = (
-        Food.query.join(MenuItem).join(Menu)
+    # foods are picked in random order so ones still waiting on the web search don't block the rest
+    # if the web search fails, the rest of the run uses USDA only instead of stopping
+    upcoming = (
+        db.session.query(Food.id).join(MenuItem).join(Menu)
         .filter(Food.checked.is_(False), Menu.date >= today())
         .distinct()
-        .limit(limit)
-        .all()
     )
+    foods = Food.query.filter(Food.id.in_(upcoming)).order_by(func.random()).limit(limit).all()
+
+    use_web = True
+    found = 0
     for food in foods:
         try:
-            add_nutrition(food)
+            checked = add_nutrition(food, use_web)
         except gemini.GeminiError as error:
-            sys.exit(f"Stopped early because Gemini is unavailable: {error}")
-        print(f"{food.name}: {food.source or 'not found'}")
-    print(f"Checked {len(foods)} foods.")
+            db.session.rollback()
+            print(f"Web search unavailable, so the rest of this run uses USDA only: {error}")
+            use_web = False
+            checked = False
+        if food.calories is not None:
+            found += 1
+        print(f"{food.name}: {food.source or ('not found' if checked else 'retry later')}")
+    print(f"Checked {len(foods)} foods and found nutrition for {found}.")
 
 
 def main():

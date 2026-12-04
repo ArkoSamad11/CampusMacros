@@ -38,7 +38,7 @@ struct DishDetailView: View {
                         MacroChipRow(macros: scaledMacros)
                     }
                 } else {
-                    Text("Nutrition has not been looked up for this dish yet.")
+                    Text("No nutrition data for this dish yet. The server fills it in over time, so check back later.")
                         .foregroundStyle(.secondary)
                 }
 

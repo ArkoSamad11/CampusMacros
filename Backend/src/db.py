@@ -10,11 +10,8 @@ MACROS = ("calories", "protein", "carbs", "fat")
 
 
 class User(db.Model):
-    """
-    User model
-    Has a one-to-many relationship with UserSession and MealPlan
-    """
-
+    # User model
+    # Has a one-to-many relationship with UserSession and MealPlan
     __tablename__ = "users"
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
     username = db.Column(db.String, nullable=False, unique=True)
@@ -33,10 +30,9 @@ class User(db.Model):
 
 
 class UserSession(db.Model):
-    """
-    A login on one device. The app sends `session_token` with each request
-    and trades `refresh_token` for new tokens when the session expires.
-    """
+    # login on one device
+    # app sends `session_token` with each request
+    # and trades `refresh_token` for new tokens when the session expires.
 
     __tablename__ = "user_sessions"
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
@@ -61,11 +57,8 @@ class UserSession(db.Model):
 
 
 class DiningHall(db.Model):
-    """
-    DiningHall model
-    The id is the hall's `cornellId` in the Eatery API.
-    Has a one-to-many relationship with Menu
-    """
+    # DiningHall model
+    # id is the hall's `cornellId` in the Eatery API.
 
     __tablename__ = "dining_halls"
     id = db.Column(db.Integer, primary_key=True)

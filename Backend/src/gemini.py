@@ -4,8 +4,12 @@ import json
 import logging
 import os
 
+from dotenv import load_dotenv
 from google import genai
 from google.genai import errors, types
+
+# reads the keys from Backend/.env when the server runs without Docker
+load_dotenv()
 
 MODEL = os.environ.get("GEMINI_MODEL") or "gemini-3.1-flash-lite"
 TIMEOUT_MS = 60_000

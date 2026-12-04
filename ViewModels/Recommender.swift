@@ -14,7 +14,8 @@ enum Recommender {
     private static let condimentLastWords: [String] = [
         "dressing", "vinaigrette", "sauce", "gravy", "salsa", "relish", "ketchup", "mustard", "mayonnaise",
         "syrup", "honey", "jam", "jelly", "butter", "topping", "toppings", "croutons", "sprinkles",
-        "seasoning", "pickles", "onion", "onions", "scallions", "garnish", "condiments",
+        "seasoning", "pickles", "onion", "onions", "scallions", "garnish", "condiments", "marinade", "brine",
+        "chutney", "pesto", "beverage", "beverages",
     ]
 
     /// Highest-scoring dishes first. Dishes without nutrition, tiny items, and condiments are left out.

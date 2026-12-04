@@ -21,7 +21,8 @@ SKIP_WORDS = {"grated", "shredded", "crumbled", "diced", "assorted", "station", 
 CONDIMENT_LAST_WORDS = {
     "dressing", "vinaigrette", "sauce", "gravy", "salsa", "relish", "ketchup", "mustard", "mayonnaise",
     "syrup", "honey", "jam", "jelly", "butter", "topping", "toppings", "croutons", "sprinkles",
-    "seasoning", "pickles", "onion", "onions", "scallions", "garnish", "condiments",
+    "seasoning", "pickles", "onion", "onions", "scallions", "garnish", "condiments", "marinade", "brine",
+    "chutney", "pesto", "beverage", "beverages",
 }
 
 

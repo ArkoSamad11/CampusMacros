@@ -39,9 +39,11 @@ final class Backend: MenuService {
     }
 
     func fetchMenu(hallID: Int, meal: MealPeriod) async throws -> [Dish] {
+        // The first load of a menu estimates nutrition, so it can take longer than a hall list.
         let response: MenuResponse = try await get(
             "api/halls/\(hallID)/menu/",
-            query: [URLQueryItem(name: "meal", value: meal.rawValue)]
+            query: [URLQueryItem(name: "meal", value: meal.rawValue)],
+            timeout: 180
         )
         return response.dishes
     }
@@ -87,12 +89,12 @@ final class Backend: MenuService {
     }
 
     func mealPlans() async throws -> [SavedMealPlan] {
-        try await get("api/meal-plans/", authorize: true)
+        try await get("api/meal-plans/", authorize: true, timeout: 180)
     }
 
     func createMealPlan(name: String, date: String, items: [MealPlanItemDraft]) async throws -> SavedMealPlan {
         let draft = MealPlanDraft(name: name, date: date, items: items)
-        return try await post("api/meal-plans/", body: draft, authorize: true)
+        return try await post("api/meal-plans/", body: draft, authorize: true, timeout: 180)
     }
 
     func deleteMealPlan(id: Int) async throws -> SavedMealPlan {
@@ -114,8 +116,13 @@ final class Backend: MenuService {
         SessionStore.save(stored)
     }
 
-    private func get<T: Decodable>(_ path: String, query: [URLQueryItem] = [], authorize: Bool = false) async throws -> T {
-        try await send(method: "GET", path: path, query: query, authorize: authorize)
+    private func get<T: Decodable>(
+        _ path: String,
+        query: [URLQueryItem] = [],
+        authorize: Bool = false,
+        timeout: TimeInterval = 60
+    ) async throws -> T {
+        try await send(method: "GET", path: path, query: query, authorize: authorize, timeout: timeout)
     }
 
     private func post<T: Decodable>(_ path: String, authorize: Bool) async throws -> T {

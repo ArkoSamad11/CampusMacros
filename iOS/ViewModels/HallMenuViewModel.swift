@@ -43,6 +43,14 @@ final class HallMenuViewModel {
         }
     }
 
+    /// Writes a dish back after its nutrition arrives, so the menu row shows the same numbers.
+    func update(_ dish: Dish) {
+        guard case .loaded(var dishes) = state else { return }
+        guard let index = dishes.firstIndex(where: { $0.rowID == dish.rowID }) else { return }
+        dishes[index] = dish
+        state = .loaded(dishes)
+    }
+
     /// Station keeps the order the dining hall lists the dishes in.
     func visibleDishes(from dishes: [Dish]) -> [Dish] {
         switch sortOption {

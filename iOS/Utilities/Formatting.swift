@@ -9,6 +9,19 @@ func portionLabel(_ portion: Double) -> String {
     portion == 0.5 ? "½×" : "\(portion.formatted())×"
 }
 
+/// One line of calories and macros, used where the chip row is too wide.
+func macroSummary(_ macros: Macros, hideCalories: Bool) -> String {
+    let parts = [
+        "\(macros.protein.rounded0)g protein",
+        "\(macros.carbs.rounded0)g carbs",
+        "\(macros.fat.rounded0)g fat",
+    ]
+    if hideCalories {
+        return parts.joined(separator: " · ")
+    }
+    return "\(macros.calories.rounded0) kcal · " + parts.joined(separator: " · ")
+}
+
 /// YYYY-MM-DD in Ithaca, which is the date the API uses for menus and meal plans.
 func ithacaDateString(from date: Date = .now) -> String {
     let formatter = DateFormatter()

@@ -93,14 +93,14 @@ struct PlateView: View {
         let date = ithacaDateString()
         let name = "\(meal) \(date)"
         do {
-            try await store(name: name, date: date, items: items)
-            plate.markPlateLogged()
+            let saved = try await store(name: name, date: date, items: items)
+            plate.markPlateLogged(recorded: saved.totals)
             didLog = true
         } catch let error as APIError where error.statusCode == 409 {
             let stamped = "\(name) \(Date.now.formatted(date: .omitted, time: .shortened))"
             do {
-                try await store(name: String(stamped.prefix(80)), date: date, items: items)
-                plate.markPlateLogged()
+                let saved = try await store(name: String(stamped.prefix(80)), date: date, items: items)
+                plate.markPlateLogged(recorded: saved.totals)
                 didLog = true
             } catch {
                 logError = error.localizedDescription
@@ -111,7 +111,7 @@ struct PlateView: View {
         isLogging = false
     }
 
-    private func store(name: String, date: String, items: [MealPlanItemDraft]) async throws {
-        _ = try await backend.createMealPlan(name: name, date: date, items: items)
+    private func store(name: String, date: String, items: [MealPlanItemDraft]) async throws -> SavedMealPlan {
+        try await backend.createMealPlan(name: name, date: date, items: items)
     }
 }

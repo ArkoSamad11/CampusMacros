@@ -2,11 +2,14 @@
 
 import sys
 
+import gemini
 import requests
 
 from app import app
-from db import db
+from db import Food, Menu, MenuItem, db
 from eatery import sync_menus
+from nutrition import clear_prediction_failures, predict_missing_nutrition
+from utils import today
 
 USAGE = """Run from Backend/src:
     python sync_data.py menus            download today's and upcoming menus from Eatery"""
@@ -20,6 +23,17 @@ def update_menus():
         db.session.rollback()
         sys.exit(f"Menu sync failed, so the old menus were kept: {error}")
     print(f"Saved {meal_count} meals from {hall_count} dining halls.")
+    clear_prediction_failures()
+    missing = (
+        Food.query.join(MenuItem).join(Menu)
+        .filter(Food.calories.is_(None), Menu.date >= today())
+        .distinct()
+        .all()
+    )
+    try:
+        predict_missing_nutrition(missing)
+    except gemini.GeminiError as error:
+        print(f"Nutrition estimates were not finished: {error}")
 
 
 def main():

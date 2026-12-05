@@ -52,8 +52,13 @@ final class PlateViewModel {
     }
 
     /// Adds the plate to today's log and empties it, after the server saves it.
-    func markPlateLogged() {
-        loggedMacros = loggedToday + totals
+    /// `recorded` is the total the server stored. The on-device total is used when that total is still empty.
+    func markPlateLogged(recorded: Macros? = nil) {
+        let onPlate = totals
+        let saved = recorded ?? onPlate
+        let savedAmount = saved.calories + saved.protein + saved.carbs + saved.fat
+        let counted = savedAmount > 0 ? saved : onPlate
+        loggedMacros = loggedToday + counted
         loggedDate = ithacaDateString()
         saveLog()
         clear()

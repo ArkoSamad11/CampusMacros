@@ -81,7 +81,9 @@ struct HomeView: View {
                 .padding()
             }
             .navigationTitle("Home")
-            .navigationDestination(for: Dish.self) { DishDetailView(dish: $0) }
+            .navigationDestination(for: Dish.self) { dish in
+                DishDetailView(dish: dish, onNutrition: viewModel.update)
+            }
             .task { await viewModel.load() }
             .task(id: backend.session?.userId) {
                 await viewModel.loadSuggestion(remaining: remaining, backend: backend)
@@ -188,10 +190,18 @@ private struct AssistantResultView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("\(meal.hall) · \(meal.meal.capitalized)")
                         .font(.headline)
-                    ForEach(meal.items) { item in
-                        Text("\(portionLabel(item.servings)) \(item.name)")
-                            .font(.subheadline)
+                    ForEach(Array(meal.items.enumerated()), id: \.offset) { _, item in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("\(portionLabel(item.servings)) \(item.name)")
+                                .font(.subheadline)
+                            if let macros = item.macros {
+                                MacroChipRow(macros: macros)
+                            }
+                        }
                     }
+                    Text("Meal total")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     MacroChipRow(macros: meal.totals)
                     HStack {
                         Button("Add to plate") { onAdd(meal) }

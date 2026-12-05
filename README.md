@@ -11,7 +11,23 @@
 
 ## Screenshots
 
-_To be added: screenshots of the app's main features._
+### App
+
+<p>
+  <img src="screenshots/app/1-home-dark.png" width="200" alt="Home in dark mode with today's progress and recommended dishes" />
+  <img src="screenshots/app/2-menus.png" width="200" alt="Dining halls filtered by campus" />
+  <img src="screenshots/app/3-plate.png" width="200" alt="Today's plate" />
+  <img src="screenshots/app/4-profile.png" width="200" alt="Profile with presets, daily goals, and appearance" />
+</p>
+
+### Assistant
+
+<p>
+  <img src="screenshots/assistant/1-north-breakfast.png" width="200" alt="Assistant building a North Campus breakfast" />
+  <img src="screenshots/assistant/2-west-lunch.png" width="200" alt="Assistant comparing West Campus lunches" />
+  <img src="screenshots/assistant/3-north-dinner.png" width="200" alt="Assistant building a North Campus dinner" />
+  <img src="screenshots/assistant/4-dinner-plans.png" width="200" alt="Assistant dinner plans with Add to plate and Save" />
+</p>
 
 ## Description
 

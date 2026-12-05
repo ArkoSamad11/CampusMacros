@@ -21,7 +21,9 @@ CampusMacros helps Cornell students plan dining hall meals around their nutritio
 
 ### iOS
 
-_To be added._
+1. **Multiple navigable screens:** Built with SwiftUI, featuring multiple navigable screens including the Home screen, Menus tab, and Profile page.
+2. **Scrollable views:** Incorporates vertically scrollable views across dining hall lists and menu breakdowns to easily browse campus dining options alongside their nutritional values.
+3. **Networking integration with backend API:** Utilizes `@Observable` view models and Swift `async/await` networking (`MenuService`) to consume data from the Flask API endpoints (such as dining halls and the AI chatbot), supporting custom campus filtering for updates.
 
 ### Backend
 

@@ -30,11 +30,11 @@
 </p>
 
 <p>
-  <a href="screenshots/assistant/assistant-demo.mp4">
+  <a href="https://youtube.com/shorts/duKoxSQcOm4">
     <img src="screenshots/assistant/assistant-demo.png" width="200" alt="Assistant demo video" />
   </a>
   <br />
-  <a href="screenshots/assistant/assistant-demo.mp4">▶ Assistant demo video</a>
+  <a href="https://youtube.com/shorts/duKoxSQcOm4">▶ Assistant demo video</a>
 </p>
 
 ## Description

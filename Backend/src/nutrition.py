@@ -8,7 +8,7 @@
 import os
 import re
 import threading
-from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import ThreadPoolExecutor, as_completed, wait
 
 import requests
 
@@ -23,8 +23,19 @@ USDA_NUTRIENTS = {1008: "calories", 2047: "calories", 2048: "calories", 1003: "p
 SEARCH_THREADS = 10
 # how many dishes one Gemini estimate covers, so a menu stays one or two calls
 PREDICT_BATCH = 25
+# words that say how a dining hall serves a dish, not which food it is
+QUALIFIERS = {
+    "fresh", "cut", "sliced", "slice", "slices", "style", "cornell", "vegan", "vegetarian", "gluten",
+    "free", "homemade", "house", "local", "our", "the", "and", "with", "roasted", "steamed", "grilled",
+    "baked", "fried", "spicy", "classic", "dairy", "bar", "choice", "chef", "assorted", "hot", "cold",
+    "special", "day", "today", "side", "sides", "served", "made", "from", "in", "of", "a", "to", "on",
+    "marinade",
+}
+# a USDA hit that adds one of these is a different food, such as salad dressing for "salad bar"
+REJECT_WORDS = {"dressing", "vinaigrette", "liquor", "beer", "wine", "ale", "soda", "whiskey", "cocktail", "liqueur"}
 # foods Gemini already failed to estimate in this process, so a refresh doesn't call it again
 _failed_estimates = set()
+_gemini_paused = False
 _estimate_lock = threading.Lock()
 
 
@@ -114,6 +125,7 @@ def predict_missing_nutrition(foods):
     # estimates calories and macros for foods that don't have them yet, and saves the estimates
     # foods that already have nutrition are left as they are
     # raises gemini.GeminiError when Gemini can't be reached; estimates saved earlier in this call are kept
+    global _gemini_paused
     foods = unique_foods(foods)
     if not foods or all(food.calories is not None for food in foods):
         return
@@ -129,12 +141,23 @@ def predict_missing_nutrition(foods):
         if not pending:
             return
 
-        saved_count = 0
+        saved_count = fill_from_usda(pending)
+        if saved_count:
+            db.session.commit()
+        pending = [food for food in pending if food.calories is None]
+        if not pending or _gemini_paused:
+            for food in pending:
+                _failed_estimates.add(food.id)
+            if saved_count:
+                print(f"Saved USDA nutrition for {saved_count} foods.")
+            return
+
         for start in range(0, len(pending), PREDICT_BATCH):
             batch = pending[start:start + PREDICT_BATCH]
             try:
                 saved_count += estimate_batch(batch)
             except gemini.GeminiError:
+                _gemini_paused = True
                 db.session.commit()
                 raise
             missed = [food for food in batch if food.calories is None]
@@ -244,50 +267,120 @@ def save_nutrition(food, nutrition):
     food.checked = True
 
 
+def core_words(name):
+    # drops dining-hall wording so "Fresh Cut Pineapple" can match USDA's "Pineapple, raw"
+    found = [word for word in words(name) if word not in QUALIFIERS and len(word) > 2]
+    if found:
+        return found
+    return [word for word in words(name) if word not in {"the", "and", "with", "of", "a"}]
+
+
+def usda_queries(name):
+    # tries the whole dish first, then the main food at the end of the name
+    core = core_words(name)
+    queries = []
+    if core:
+        queries.append(" ".join(core))
+    if len(core) > 2:
+        queries.append(" ".join(core[-2:]))
+    if len(core) > 1:
+        queries.append(core[-1])
+    ordered = []
+    for query in queries:
+        if query not in ordered:
+            ordered.append(query)
+    return ordered or [name.strip()]
+
+
+def fill_from_usda(foods):
+    # looks up many foods in USDA at once and saves the ones that match
+    # returns how many foods got nutrition
+    if not foods:
+        return 0
+    pool = ThreadPoolExecutor(max_workers=SEARCH_THREADS)
+    searches = {pool.submit(search_usda, food.name): food for food in foods}
+    saved = 0
+    try:
+        for search in as_completed(searches):
+            food = searches[search]
+            try:
+                nutrition = search.result()
+            except requests.RequestException as error:
+                print(f"USDA search failed for {food.name}: {error}")
+                continue
+            if nutrition is not None:
+                save_nutrition(food, nutrition)
+                saved += 1
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    return saved
+
+
 def search_usda(name):
     # returns nutrition per 100 g for the closest USDA match, or None if nothing matches
-    response = requests.post(
-        USDA_SEARCH_URL,
-        params={"api_key": os.environ.get("USDA_API_KEY") or "DEMO_KEY"},
-        json={"query": name, "dataType": USDA_DATA_TYPES, "pageSize": 25},
-        timeout=15,
-    )
-    response.raise_for_status()
-
-    # USDA descriptions name the food first and add details after commas, like "Chicken breast, grilled without sauce"
-    # a result matches when it has every word the user typed and the part before the first comma adds no new words
-    # so "Chicken breast sandwich, grilled" doesn't match "grilled chicken breast"
-    # branded products come last because their labels vary a lot from the typical food
-    wanted = set(words(name))
-    matches = []
-    for result in response.json().get("foods", []):
-        description = result.get("description", "")
-        description_words = set(words(description))
-        food_words = set(words(description.split(",")[0]))
-        if wanted.issubset(description_words) and food_words.issubset(wanted):
-            is_branded = result.get("dataType") == "Branded"
-            matches.append((is_branded, len(description_words - wanted), result))
-    matches.sort(key=lambda match: (match[0], match[1]))
-
-    for _, _, result in matches:
-        nutrition = read_usda_nutrients(result)
+    # raises requests.RequestException when USDA can't be reached
+    for query in usda_queries(name):
+        nutrition = usda_for_query(name, query)
         if nutrition is not None:
             return nutrition
     return None
 
 
+def usda_for_query(name, query):
+    # returns nutrition for one USDA search, or None when every result is a different food
+    response = requests.post(
+        USDA_SEARCH_URL,
+        params={"api_key": os.environ.get("USDA_API_KEY") or "DEMO_KEY"},
+        json={"query": query, "dataType": USDA_DATA_TYPES, "pageSize": 15},
+        timeout=15,
+    )
+    response.raise_for_status()
+
+    # every word of this search has to be in the description, and a salad can't match a dressing
+    # branded foods come last because their labels vary from the usual dish
+    original = set(words(name))
+    wanted = set(words(query))
+    matches = []
+    for result in response.json().get("foods", []):
+        description = result.get("description", "")
+        description_words = set(words(description))
+        if not wanted.issubset(description_words):
+            continue
+        if (REJECT_WORDS & description_words) - original:
+            continue
+        nutrition = read_usda_nutrients(result)
+        if nutrition is None:
+            continue
+        head = set(words(description.split(",")[0]))
+        extra = len(head - original - QUALIFIERS)
+        is_branded = result.get("dataType") == "Branded"
+        matches.append((is_branded, extra, nutrition))
+    matches.sort(key=lambda match: (match[0], match[1]))
+    if not matches:
+        return None
+    return matches[0][2]
+
+
 def read_usda_nutrients(result):
     # returns the four macros from one USDA search result, or None if any are missing
     values = {}
+    kilojoules = None
     for nutrient in result.get("foodNutrients", []):
-        macro = USDA_NUTRIENTS.get(nutrient.get("nutrientId"))
+        nutrient_id = nutrient.get("nutrientId")
         amount = nutrient.get("value")
-        if macro is None or macro in values or not isinstance(amount, (int, float)):
+        if not isinstance(amount, (int, float)) or isinstance(amount, bool):
+            continue
+        if nutrient_id == 1062 and str(nutrient.get("unitName", "")).upper() == "KJ":
+            kilojoules = amount
+        macro = USDA_NUTRIENTS.get(nutrient_id)
+        if macro is None or macro in values:
             continue
         if macro == "calories" and nutrient.get("unitName") != "KCAL":
             continue
         values[macro] = amount
 
+    if "calories" not in values and kilojoules is not None:
+        values["calories"] = round(kilojoules / 4.184, 1)
     if len(values) < 4:
         return None
     values["serving"] = "100 g"

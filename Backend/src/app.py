@@ -18,6 +18,7 @@ app = Flask(__name__)
 db_filename = "campusmacros.db"
 
 app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get("DATABASE_URL", f"sqlite:///{db_filename}")
+app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"connect_args": {"timeout": 30}}
 app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
 
 db.init_app(app)

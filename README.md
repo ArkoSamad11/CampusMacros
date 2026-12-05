@@ -25,11 +25,11 @@ _To be added._
 
 ### Backend
 
-The backend is documented in the [CampusMacros backend documentation](https://docs.google.com/document/d/1FpQpZyW8lRF3-KqxGEpuikZHpugInWp_hACGfSF9k0U/edit?usp=sharing).
+The backend is documented in the [CampusMacros backend documentation](https://drive.google.com/drive/folders/1WGBvdb-qCQr9yWbRTjpP1YXDGqFa9C_8?usp=sharing).
 
-1. **Routes:** The Flask API has [13 routes](https://docs.google.com/document/d/1FpQpZyW8lRF3-KqxGEpuikZHpugInWp_hACGfSF9k0U/edit?usp=sharing), including `GET /api/halls/` for dining halls, `POST /api/chat/` for the Gemini chatbot, and `DELETE /api/meal-plans/<id>/` for deleting a saved meal plan.
-2. **Database tables and relationships:** The SQLite database has [8 tables](https://docs.google.com/document/d/1FpQpZyW8lRF3-KqxGEpuikZHpugInWp_hACGfSF9k0U/edit?usp=sharing), with one-to-many relationships such as users to meal plans and dining halls to menus. Meal plans and foods have a many-to-many relationship through a `meal_plan_items` table that also stores servings.
-3. **API specification:** The [backend documentation](https://docs.google.com/document/d/1FpQpZyW8lRF3-KqxGEpuikZHpugInWp_hACGfSF9k0U/edit?usp=sharing) covers every route with its request body, an example response, whether it needs login, and its error codes.
+1. **Routes:** The Flask API has [13 routes]([https://docs.google.com/document/d/1FpQpZyW8lRF3-KqxGEpuikZHpugInWp_hACGfSF9k0U/edit?usp=sharing](https://drive.google.com/drive/folders/1WGBvdb-qCQr9yWbRTjpP1YXDGqFa9C_8?usp=sharing)), including `GET /api/halls/` for dining halls, `POST /api/chat/` for the Gemini chatbot, and `DELETE /api/meal-plans/<id>/` for deleting a saved meal plan.
+2. **Database tables and relationships:** The SQLite database has [8 tables](https://drive.google.com/drive/folders/1WGBvdb-qCQr9yWbRTjpP1YXDGqFa9C_8?usp=sharing), with one-to-many relationships such as users to meal plans and dining halls to menus. Meal plans and foods have a many-to-many relationship through a `meal_plan_items` table that also stores servings.
+3. **API specification:** The [backend documentation](https://drive.google.com/drive/folders/1WGBvdb-qCQr9yWbRTjpP1YXDGqFa9C_8?usp=sharing) covers every route with its request body, an example response, whether it needs login, and its error codes.
 
 ## Early design sketch
 

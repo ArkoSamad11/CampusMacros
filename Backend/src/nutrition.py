@@ -31,8 +31,15 @@ QUALIFIERS = {
     "special", "day", "today", "side", "sides", "served", "made", "from", "in", "of", "a", "to", "on",
     "marinade",
 }
-# a USDA hit that adds one of these is a different food, such as salad dressing for "salad bar"
-REJECT_WORDS = {"dressing", "vinaigrette", "liquor", "beer", "wine", "ale", "soda", "whiskey", "cocktail", "liqueur"}
+# a USDA hit that adds one of these is a different food, such as salad dressing for "salad bar" or dry pasta
+REJECT_WORDS = {
+    "dressing", "vinaigrette", "liquor", "beer", "wine", "ale", "soda", "whiskey", "cocktail", "liqueur",
+    "dry", "uncooked", "puffed", "flour", "powder", "mix", "dehydrated",
+}
+# USDA starts some names with a category, like "Fish, pollock, raw", which is fine when the dish doesn't say it
+USDA_CATEGORIES = {"soup", "fish", "egg", "restaurant", "beverage"}
+# brands list these by dry weight, which has about 2.5 times the calories of what's served
+SOLD_DRY = {"pasta", "rice", "orzo", "quinoa", "couscous", "oat", "oatmeal", "noodle", "spaghetti", "penne", "grain"}
 # foods Gemini already failed to estimate in this process, so a refresh doesn't call it again
 _failed_estimates = set()
 _gemini_paused = False
@@ -275,19 +282,35 @@ def core_words(name):
     return [word for word in words(name) if word not in {"the", "and", "with", "of", "a"}]
 
 
+def singular(word):
+    # drops a plural s so "Eggs" can match USDA's "Egg"
+    if word.endswith("s") and len(word) > 3:
+        return word[:-1]
+    return word
+
+
+def food_words(text):
+    # returns the words in the text that can name a food, without plurals
+    found = set()
+    for word in words(text):
+        if len(word) > 2:
+            found.add(singular(word))
+    return found
+
+
+def main_food(name):
+    # returns the dish before "with", like "Orzo Pasta" from "Orzo Pasta with Olive Oil & Herbs"
+    return re.split(r"\bwith\b", name, flags=re.IGNORECASE)[0]
+
+
 def usda_queries(name):
-    # tries the whole dish first, then the main food at the end of the name
+    # tries the whole dish first, then the main dish before "with", then its last two words
     core = core_words(name)
-    queries = []
-    if core:
-        queries.append(" ".join(core))
-    if len(core) > 2:
-        queries.append(" ".join(core[-2:]))
-    if len(core) > 1:
-        queries.append(core[-1])
+    main = core_words(main_food(name)) or core
+    queries = [" ".join(core), " ".join(main), " ".join(main[-2:])]
     ordered = []
     for query in queries:
-        if query not in ordered:
+        if query and query not in ordered:
             ordered.append(query)
     return ordered or [name.strip()]
 
@@ -331,34 +354,62 @@ def usda_for_query(name, query):
     response = requests.post(
         USDA_SEARCH_URL,
         params={"api_key": os.environ.get("USDA_API_KEY") or "DEMO_KEY"},
-        json={"query": query, "dataType": USDA_DATA_TYPES, "pageSize": 15},
+        json={"query": query, "dataType": USDA_DATA_TYPES, "pageSize": 50},
         timeout=15,
     )
     response.raise_for_status()
 
-    # every word of this search has to be in the description, and a salad can't match a dressing
-    # branded foods come last because their labels vary from the usual dish
-    original = set(words(name))
-    wanted = set(words(query))
-    matches = []
+    # every word of this search has to be in the description
+    # a branded food is only used when USDA's own foods have no match, since labels vary
+    wanted = food_words(query)
+    skip_brands = bool(food_words(main_food(name)) & SOLD_DRY)
+    branded_match = None
     for result in response.json().get("foods", []):
         description = result.get("description", "")
-        description_words = set(words(description))
-        if not wanted.issubset(description_words):
+        if not wanted.issubset(food_words(description)):
             continue
-        if (REJECT_WORDS & description_words) - original:
+        is_branded = result.get("dataType") == "Branded"
+        if is_branded and skip_brands:
+            continue
+        if not is_same_food(name, description):
             continue
         nutrition = read_usda_nutrients(result)
         if nutrition is None:
             continue
-        head = set(words(description.split(",")[0]))
-        extra = len(head - original - QUALIFIERS)
-        is_branded = result.get("dataType") == "Branded"
-        matches.append((is_branded, extra, nutrition))
-    matches.sort(key=lambda match: (match[0], match[1]))
-    if not matches:
-        return None
-    return matches[0][2]
+        if not is_branded:
+            return nutrition
+        if branded_match is None:
+            branded_match = nutrition
+    return branded_match
+
+
+def is_same_food(name, description):
+    # checks that a USDA food is the dish itself and not a different food that shares a word
+    # like "Syrup" for "Pancakes with Syrup" or "Lemon Chicken Orzo Soup" for "Lentil Soup with Orzo & Lemon"
+    dish_words = food_words(name)
+    description_words = food_words(description)
+    if (REJECT_WORDS & description_words) - dish_words:
+        return False
+
+    # "Pizza, no cheese" isn't "Cheese Pizza"
+    description_list = words(description)
+    for index in range(len(description_list) - 1):
+        if description_list[index] in ("no", "without") and singular(description_list[index + 1]) in dish_words:
+            return False
+
+    # USDA names the food before the first comma, so any new word there means a different food or a brand
+    # it's compared to the dish before "with", so "Pancake syrup" doesn't match "Pancakes with Syrup"
+    head = food_words(description.split(",")[0])
+    main_words = food_words(main_food(name)) or dish_words
+    extra = head - main_words - QUALIFIERS - USDA_CATEGORIES
+    if extra:
+        return False
+
+    # the last word of the main dish is usually the food itself, so it has to be in the description
+    main = core_words(main_food(name)) or core_words(name)
+    if not main:
+        return True
+    return singular(main[-1]) in description_words
 
 
 def read_usda_nutrients(result):

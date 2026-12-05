@@ -1,0 +1,6 @@
+// Override these in iOS/Config/Local.xcconfig, which git ignores
+// "//" starts a comment here, so URLs are written as http:/$()/host
+API_BASE_URL = http:/$()/localhost:8000
+PRODUCT_BUNDLE_IDENTIFIER_BASE = org.campusmacros.CampusMacros
+
+#include? "Local.xcconfig"

@@ -1,19 +1,15 @@
-# background jobs that keep the database up to date, which docker-compose.yml runs every 15 minutes
+# the background job that keeps menus up to date, which docker-compose.yml runs every 15 minutes
 
 import sys
 
 import requests
 
-import gemini
 from app import app
-from db import Food, Menu, MenuItem, db
+from db import db
 from eatery import sync_menus
-from nutrition import add_nutrition
-from utils import today
 
 USAGE = """Run from Backend/src:
-    python sync_data.py menus            download today's and upcoming menus from Eatery
-    python sync_data.py nutrition 40     look up nutrition for up to 40 foods on upcoming menus"""
+    python sync_data.py menus            download today's and upcoming menus from Eatery"""
 
 
 def update_menus():
@@ -26,32 +22,12 @@ def update_menus():
     print(f"Saved {meal_count} meals from {hall_count} dining halls.")
 
 
-def update_nutrition(limit):
-    # looks up nutrition for foods on upcoming menus that haven't been searched yet
-    foods = (
-        Food.query.join(MenuItem).join(Menu)
-        .filter(Food.checked.is_(False), Menu.date >= today())
-        .distinct()
-        .limit(limit)
-        .all()
-    )
-    for food in foods:
-        try:
-            add_nutrition(food)
-        except gemini.GeminiError as error:
-            sys.exit(f"Stopped early because Gemini is unavailable: {error}")
-        print(f"{food.name}: {food.source or 'not found'}")
-    print(f"Checked {len(foods)} foods.")
-
-
 def main():
+    # runs the command given on the command line
     command = sys.argv[1] if len(sys.argv) > 1 else None
     with app.app_context():
         if command == "menus":
             update_menus()
-        elif command == "nutrition":
-            limit = int(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2].isdigit() else 25
-            update_nutrition(limit)
         else:
             sys.exit(USAGE)
 

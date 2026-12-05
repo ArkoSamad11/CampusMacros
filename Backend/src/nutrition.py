@@ -1,23 +1,27 @@
-# finds calories and macros for a food in three steps
-# 1. our own database, where every earlier lookup is saved
+# finds calories and macros for a food the first time something needs them, in three steps
+# 1. our own database, where every earlier lookup is saved for good
 # 2. USDA FoodData Central
 # 3. a Gemini web search, only when USDA has no match
 
 import os
 import re
+from concurrent.futures import ThreadPoolExecutor, wait
 
 import requests
 
 import gemini
-from db import Food, db
+from db import MACROS, Food, db
 
 USDA_SEARCH_URL = "https://api.nal.usda.gov/fdc/v1/foods/search"
 USDA_DATA_TYPES = ["Foundation", "SR Legacy", "Survey (FNDDS)", "Branded"]
 # USDA nutrient IDs, where Foundation foods report energy under 2047 or 2048 instead of 1008
 USDA_NUTRIENTS = {1008: "calories", 2047: "calories", 2048: "calories", 1003: "protein", 1005: "carbs", 1004: "fat"}
+# how many foods add_nutrition_to_foods searches for at the same time
+SEARCH_THREADS = 10
 
 
 def words(text):
+    # returns the lowercase words and numbers in the text
     return re.findall(r"[a-z0-9]+", text.lower())
 
 
@@ -42,17 +46,50 @@ def look_up_food(name):
 
 
 def add_nutrition(food):
-    # searches USDA and then the web, and saves whatever is found on the food
+    # searches for a food's nutrition and saves it
+    save_nutrition(food, find_nutrition(food.name))
+    db.session.commit()
+
+
+def add_nutrition_to_foods(foods, time_limit):
+    # searches for many foods at once, and any not done within time_limit seconds are tried next time
+    pool = ThreadPoolExecutor(max_workers=SEARCH_THREADS)
+    searches = []
+    futures = []
+    for food in foods:
+        search = pool.submit(find_nutrition, food.name)
+        searches.append((food, search))
+        futures.append(search)
+    wait(futures, timeout=time_limit)
+    pool.shutdown(wait=False, cancel_futures=True)
+
+    for food, search in searches:
+        if not search.done() or search.cancelled():
+            continue
+        if search.exception() is not None:
+            print(f"Search failed for {food.name}: {search.exception()}")
+            continue
+        save_nutrition(food, search.result())
+    db.session.commit()
+
+
+def find_nutrition(name):
+    # returns a food's nutrition from USDA or the web, or None if neither has it
     try:
-        nutrition = search_usda(food.name)
-    except requests.RequestException:
-        nutrition = None  # USDA is down, so try the web search instead
+        nutrition = search_usda(name)
+    except requests.RequestException as error:
+        print(f"USDA search failed for {name}: {error}")
+        nutrition = None
 
     if nutrition is None:
-        nutrition = gemini.search_nutrition(food.name)
+        nutrition = gemini.search_nutrition(name)
         if nutrition is not None and not is_believable(nutrition):
             nutrition = None
+    return nutrition
 
+
+def save_nutrition(food, nutrition):
+    # copies the nutrition onto the food and marks it checked so it's never searched again
     if nutrition is not None:
         food.serving = nutrition["serving"]
         food.calories = nutrition["calories"]
@@ -62,7 +99,6 @@ def add_nutrition(food):
         food.source = nutrition["source"]
         food.source_name = nutrition["source_name"]
     food.checked = True
-    db.session.commit()
 
 
 def search_usda(name):
@@ -122,7 +158,7 @@ def is_believable(nutrition):
     # protein and carbs have 4 calories per gram and fat has 9, so the macros should roughly add up to the calories
     if not isinstance(nutrition.get("serving"), str) or not nutrition["serving"].strip():
         return False
-    for macro in ("calories", "protein", "carbs", "fat"):
+    for macro in MACROS:
         value = nutrition.get(macro)
         if not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0:
             return False

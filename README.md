@@ -22,19 +22,19 @@
 
 ### Assistant
 
+<p align="center">
+  <a href="https://youtube.com/shorts/duKoxSQcOm4">
+    <img src="screenshots/assistant/assistant-demo.png" width="300" alt="Watch the assistant demo on YouTube" />
+  </a>
+  <br />
+  <a href="https://youtube.com/shorts/duKoxSQcOm4"><b>▶ Watch the assistant demo</b></a>
+</p>
+
 <p>
   <img src="screenshots/assistant/1-north-breakfast.png" width="200" alt="Assistant building a North Campus breakfast" />
   <img src="screenshots/assistant/2-west-lunch.png" width="200" alt="Assistant comparing West Campus lunches" />
   <img src="screenshots/assistant/3-north-dinner.png" width="200" alt="Assistant building a North Campus dinner" />
   <img src="screenshots/assistant/4-dinner-plans.png" width="200" alt="Assistant dinner plans with Add to plate and Save" />
-</p>
-
-<p>
-  <a href="https://youtube.com/shorts/duKoxSQcOm4">
-    <img src="screenshots/assistant/assistant-demo.png" width="200" alt="Assistant demo video" />
-  </a>
-  <br />
-  <a href="https://youtube.com/shorts/duKoxSQcOm4">▶ Assistant demo video</a>
 </p>
 
 ## Description

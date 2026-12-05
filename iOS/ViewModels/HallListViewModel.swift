@@ -32,11 +32,21 @@ final class HallListViewModel {
     }
 
     /// Every hall when no campus is selected, otherwise the halls on the selected campuses.
-    func visibleHalls(from halls: [DiningHall]) -> [DiningHall] {
+    /// A non-empty query also matches the hall name, campus, or location.
+    func visibleHalls(from halls: [DiningHall], matching query: String = "") -> [DiningHall] {
+        let base: [DiningHall]
         if selectedLocations.isEmpty {
-            return halls
+            base = halls
+        } else {
+            base = halls.filter { selectedLocations.contains($0.campusLabel) }
         }
-        return halls.filter { selectedLocations.contains($0.campusLabel) }
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return base }
+        return base.filter { hall in
+            hall.name.localizedCaseInsensitiveContains(trimmed)
+                || hall.location.localizedCaseInsensitiveContains(trimmed)
+                || hall.campusLabel.localizedCaseInsensitiveContains(trimmed)
+        }
     }
 
     func toggleLocation(_ location: String) {

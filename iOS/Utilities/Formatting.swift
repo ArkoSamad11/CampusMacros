@@ -4,9 +4,28 @@
 //
 import Foundation
 
-/// 0.5 -> "½×", 1.0 -> "1×", 1.5 -> "1.5×"
+/// Button and toast labels: 0.5 -> "0.5x", 1 -> "1x", 2 -> "2x".
 func portionLabel(_ portion: Double) -> String {
-    portion == 0.5 ? "½×" : "\(portion.formatted())×"
+    let whole = portion.rounded()
+    if abs(portion - whole) < 0.001 {
+        return "\(Int(whole))x"
+    }
+    return String(format: "%.1fx", locale: Locale(identifier: "en_US_POSIX"), portion)
+}
+
+/// Portion picker labels, always one decimal: "0.5x", "1.0x", "1.5x", "2.0x".
+func portionOptionLabel(_ portion: Double) -> String {
+    String(format: "%.1fx", locale: Locale(identifier: "en_US_POSIX"), portion)
+}
+
+/// Calories and macros still left today. Negative means the goal is already past.
+func dailyRemaining(eaten: Macros, calories: Int, protein: Int, carbs: Int, fat: Int) -> Macros {
+    Macros(
+        calories: Double(calories) - eaten.calories,
+        protein: Double(protein) - eaten.protein,
+        carbs: Double(carbs) - eaten.carbs,
+        fat: Double(fat) - eaten.fat
+    )
 }
 
 /// One line of calories and macros, used where the chip row is too wide.

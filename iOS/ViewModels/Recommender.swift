@@ -59,14 +59,20 @@ enum Recommender {
         return proteinPerCalorie * 100 - caloriesOver / 50
     }
 
-    /// Short explanation shown on the recommendation card.
-    static func reason(for dish: Dish, remaining: Macros) -> String {
+    /// Short explanation shown on a dish card.
+    static func reason(for dish: Dish, remaining: Macros, hideCalories: Bool) -> String {
         guard let macros = dish.macros else { return "Nutrition not available yet" }
-        let protein = macros.protein.rounded0
-        if macros.calories <= remaining.calories {
-            return "\(protein)g protein · fits your remaining calorie budget"
-        } else {
-            return "\(protein)g protein · a bit over your remaining calories"
+        return reason(for: macros, remaining: remaining, hideCalories: hideCalories)
+    }
+
+    static func reason(for macros: Macros, remaining: Macros, hideCalories: Bool) -> String {
+        let protein = "\(macros.protein.rounded0) g protein"
+        if hideCalories {
+            return protein
         }
+        if macros.calories <= remaining.calories {
+            return "\(protein) · Fits remaining calorie budget"
+        }
+        return "\(protein) · Over remaining calorie budget"
     }
 }

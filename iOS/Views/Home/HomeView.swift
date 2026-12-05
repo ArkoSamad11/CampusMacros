@@ -16,81 +16,90 @@ struct HomeView: View {
     @AppStorage(AppStorageKey.proteinGoal) private var proteinGoal = GoalDefaults.protein
     @AppStorage(AppStorageKey.carbGoal) private var carbGoal = GoalDefaults.carbs
     @AppStorage(AppStorageKey.fatGoal) private var fatGoal = GoalDefaults.fat
+    @AppStorage(AppStorageKey.hideCalories) private var hideCalories = false
 
     private var remaining: Macros {
-        let eaten = plate.todayTotals
-        return Macros(calories: Double(calorieGoal) - eaten.calories,
-                      protein: Double(proteinGoal) - eaten.protein,
-                      carbs: Double(carbGoal) - eaten.carbs,
-                      fat: Double(fatGoal) - eaten.fat)
+        dailyRemaining(
+            eaten: plate.todayTotals,
+            calories: calorieGoal,
+            protein: proteinGoal,
+            carbs: carbGoal,
+            fat: fatGoal
+        )
     }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    GoalsSummaryCard(title: "Today vs. goals", consumed: plate.todayTotals)
+            BrandedPage {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 22) {
+                        Text("Home")
+                            .font(.campusPageTitle)
 
-                    Text("Recommended for you")
-                        .font(.title3.bold())
+                        GoalsSummaryCard(title: "Today's Progress", consumed: plate.todayTotals)
 
-                    LoadStateView(state: viewModel.state, retry: { Task { await viewModel.load() } }) { dishes in
-                        let ranked = Recommender.rank(dishes, remaining: remaining)
-                        if ranked.isEmpty {
-                            ContentUnavailableView(
-                                "No dishes yet",
-                                systemImage: "fork.knife",
-                                description: Text("Open halls don't have nutrition data for this meal yet.")
-                            )
-                            .frame(maxWidth: .infinity)
-                        } else {
-                            ForEach(ranked) { dish in
-                                NavigationLink(value: dish) {
-                                    RecommendationCard(
-                                        dish: dish,
-                                        reason: Recommender.reason(for: dish, remaining: remaining)
-                                    )
+                        Text("Recommended for you")
+                            .font(.campusSection)
+
+                        LoadStateView(state: viewModel.state, retry: { Task { await viewModel.load() } }) { dishes in
+                            let ranked = Recommender.rank(dishes, remaining: remaining)
+                            if ranked.isEmpty {
+                                Text("No dishes yet. Open halls don't have nutrition data for this meal.")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                VStack(spacing: 12) {
+                                    ForEach(ranked) { dish in
+                                        NavigationLink(value: dish) {
+                                            DishCard(
+                                                name: dish.name,
+                                                subtitle: Recommender.reason(for: dish, remaining: remaining, hideCalories: hideCalories),
+                                                macros: dish.macros
+                                            )
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
                                 }
-                                .buttonStyle(.plain)
+                            }
+                        }
+
+                        Text("Assistant")
+                            .font(.campusSection)
+
+                        if backend.session == nil {
+                            Text("Log in on the Profile tab for an assistant suggestion.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            LoadStateView(
+                                state: viewModel.suggestion,
+                                retry: { Task { await viewModel.loadSuggestion(remaining: remaining, backend: backend, isRefresh: true) } }
+                            ) { result in
+                                AssistantResultView(
+                                    result: result,
+                                    savingMealID: savingMealID,
+                                    savedMealIDs: savedMealIDs,
+                                    onAdd: add,
+                                    onSave: { meal in Task { await save(meal) } }
+                                )
                             }
                         }
                     }
-
-                    Text("Assistant")
-                        .font(.title3.bold())
-
-                    if backend.session == nil {
-                        Text("Log in on the Profile tab for an assistant suggestion.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        LoadStateView(
-                            state: viewModel.suggestion,
-                            retry: { Task { await viewModel.loadSuggestion(remaining: remaining, backend: backend, isRefresh: true) } }
-                        ) { result in
-                            AssistantResultView(
-                                result: result,
-                                savingMealID: savingMealID,
-                                savedMealIDs: savedMealIDs,
-                                onAdd: add,
-                                onSave: { meal in Task { await save(meal) } }
-                            )
-                        }
-                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 18)
+                    .padding(.bottom, 28)
                 }
-                .padding()
+                .refreshable {
+                    await viewModel.load(isRefresh: true)
+                    await viewModel.loadSuggestion(remaining: remaining, backend: backend, isRefresh: true)
+                }
             }
-            .navigationTitle("Home")
             .navigationDestination(for: Dish.self) { dish in
-                DishDetailView(dish: dish, onNutrition: viewModel.update)
+                DishDetailView(dish: dish, meal: .current, onNutrition: viewModel.update)
             }
             .task { await viewModel.load() }
             .task(id: backend.session?.userId) {
                 await viewModel.loadSuggestion(remaining: remaining, backend: backend)
-            }
-            .refreshable {
-                await viewModel.load(isRefresh: true)
-                await viewModel.loadSuggestion(remaining: remaining, backend: backend, isRefresh: true)
             }
             .alert("Couldn't save meal", isPresented: Binding(
                 get: { mealSaveError != nil },
@@ -104,6 +113,7 @@ struct HomeView: View {
     }
 
     private func add(_ meal: SuggestedMeal) {
+        let period = MealPeriod(rawValue: meal.meal.lowercased()) ?? .current
         for item in meal.items {
             guard let macros = item.macros, item.servings > 0 else { continue }
             let dish = Dish(
@@ -115,7 +125,7 @@ struct HomeView: View {
                 source: nil,
                 sourceName: nil
             )
-            plate.add(dish, portion: item.servings)
+            plate.add(dish, portion: item.servings, meal: period)
         }
     }
 
@@ -145,30 +155,14 @@ struct HomeView: View {
     }
 }
 
-private struct RecommendationCard: View {
-    let dish: Dish
-    let reason: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(dish.name).font(.headline)
-            Text(reason).font(.subheadline).foregroundStyle(.secondary)
-            if let macros = dish.macros {
-                MacroChipRow(macros: macros)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding()
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
-    }
-}
-
 private struct AssistantResultView: View {
     let result: ChatResult
     let savingMealID: String?
     let savedMealIDs: Set<String>
     let onAdd: (SuggestedMeal) -> Void
     let onSave: (SuggestedMeal) -> Void
+
+    @Environment(\.palette) private var palette
 
     /// Reads the reply as Markdown so **bold** names show in bold, keeping its line breaks.
     private var formattedReply: AttributedString {
@@ -184,10 +178,11 @@ private struct AssistantResultView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(formattedReply)
                 .font(.body)
+                .foregroundStyle(.primary)
                 .textSelection(.enabled)
 
             ForEach(result.mealPlans) { meal in
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 10) {
                     Text("\(meal.hall) · \(meal.meal.capitalized)")
                         .font(.headline)
                     ForEach(Array(meal.items.enumerated()), id: \.offset) { _, item in
@@ -203,23 +198,41 @@ private struct AssistantResultView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     MacroChipRow(macros: meal.totals)
-                    HStack {
-                        Button("Add to plate") { onAdd(meal) }
-                            .buttonStyle(.borderedProminent)
+                    HStack(spacing: 10) {
+                        Button {
+                            onAdd(meal)
+                        } label: {
+                            Text("Add to plate")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .background(palette.brand, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
                         if savedMealIDs.contains(meal.id) {
                             Label("Saved", systemImage: "checkmark")
-                                .font(.subheadline)
+                                .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(.secondary)
                         } else {
-                            Button("Save") { onSave(meal) }
-                                .buttonStyle(.bordered)
-                                .disabled(savingMealID == meal.id)
+                            Button {
+                                onSave(meal)
+                            } label: {
+                                Text(savingMealID == meal.id ? "Saving…" : "Save")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(palette.brand)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 8)
+                                    .background(Capsule().stroke(palette.brand, lineWidth: 1.5))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(savingMealID == meal.id)
                         }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding()
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+                .padding(16)
+                .background(palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
         }
     }

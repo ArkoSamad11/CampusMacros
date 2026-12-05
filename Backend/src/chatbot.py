@@ -3,7 +3,7 @@
 
 import gemini
 from db import DiningHall, Menu, describe_plate
-from nutrition import look_up_food, predict_missing_nutrition
+from nutrition import foods_on, look_up_food, predict_missing_nutrition
 from planner import plan_meal
 from utils import clock_time, now_in_ithaca, parse_date
 
@@ -68,12 +68,8 @@ def answer(message, history):
         except ValueError as error:
             return {"error": str(error)}
 
-        foods = {}
-        for menu in menus:
-            for item in menu.items:
-                foods[item.food.id] = item.food
         try:
-            predict_missing_nutrition(list(foods.values()))
+            predict_missing_nutrition(foods_on(menus))
         except gemini.GeminiError as error:
             print(f"Could not estimate nutrition: {error}")
 
@@ -110,24 +106,17 @@ def answer(message, history):
         except ValueError as error:
             return {"error": str(error)}
 
-        foods = {}
-        for menu in menus:
-            for item in menu.items:
-                foods[item.food.id] = item.food
         try:
-            predict_missing_nutrition(list(foods.values()))
+            predict_missing_nutrition(foods_on(menus))
         except gemini.GeminiError as error:
             return {"error": str(error)}
 
         results = []
         for dining_hall, hall_menus in group_by_hall(menus).items():
-            hall_foods = {}
-            for menu in hall_menus:
-                for item in menu.items:
-                    hall_foods[item.food.id] = item.food
-            plate = plan_meal(list(hall_foods.values()), calories, min_protein, stay_under)
+            hall_foods = foods_on(hall_menus)
+            plate = plan_meal(hall_foods, calories, min_protein, stay_under)
             if plate is None:
-                missing = [food for food in hall_foods.values() if food.calories is None]
+                missing = [food for food in hall_foods if food.calories is None]
                 if missing:
                     error = "Nutrition estimates are missing for too many dishes at this hall."
                 else:

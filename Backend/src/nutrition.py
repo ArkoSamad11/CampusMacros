@@ -8,7 +8,7 @@
 import os
 import re
 import threading
-from concurrent.futures import ThreadPoolExecutor, as_completed, wait
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import requests
 
@@ -19,7 +19,7 @@ USDA_SEARCH_URL = "https://api.nal.usda.gov/fdc/v1/foods/search"
 USDA_DATA_TYPES = ["Foundation", "SR Legacy", "Survey (FNDDS)", "Branded"]
 # USDA nutrient IDs, where Foundation foods report energy under 2047 or 2048 instead of 1008
 USDA_NUTRIENTS = {1008: "calories", 2047: "calories", 2048: "calories", 1003: "protein", 1005: "carbs", 1004: "fat"}
-# how many foods add_nutrition_to_foods searches for at the same time
+# how many foods fill_from_usda searches for at the same time
 SEARCH_THREADS = 10
 # how many dishes one Gemini estimate covers, so a menu stays one or two calls
 PREDICT_BATCH = 25
@@ -77,28 +77,6 @@ def add_nutrition(food):
     db.session.commit()
 
 
-def add_nutrition_to_foods(foods, time_limit):
-    # searches for many foods at once, and any not done within time_limit seconds are tried next time
-    pool = ThreadPoolExecutor(max_workers=SEARCH_THREADS)
-    searches = []
-    futures = []
-    for food in foods:
-        search = pool.submit(find_nutrition, food.name)
-        searches.append((food, search))
-        futures.append(search)
-    wait(futures, timeout=time_limit)
-    pool.shutdown(wait=False, cancel_futures=True)
-
-    for food, search in searches:
-        if not search.done() or search.cancelled():
-            continue
-        if search.exception() is not None:
-            print(f"Search failed for {food.name}: {search.exception()}")
-            continue
-        save_nutrition(food, search.result())
-    db.session.commit()
-
-
 def find_nutrition(name):
     # returns a food's nutrition from USDA, the web, or a Gemini estimate, or None if none of them has it
     # raises gemini.GeminiError when the estimate is needed but Gemini can't be reached
@@ -120,12 +98,6 @@ def find_nutrition(name):
     if nutrition is None:
         nutrition = estimate_one(name)
     return nutrition
-
-
-def clear_prediction_failures():
-    # lets the menu sync try estimates again for foods that failed earlier in this process
-    with _estimate_lock:
-        _failed_estimates.clear()
 
 
 def predict_missing_nutrition(foods):
@@ -167,15 +139,23 @@ def predict_missing_nutrition(foods):
                 _gemini_paused = True
                 db.session.commit()
                 raise
-            missed = [food for food in batch if food.calories is None]
-            missed_ids = [food.id for food in missed]
-            missed_names = ", ".join(food.name for food in missed)
             db.session.commit()
-            _failed_estimates.update(missed_ids)
-            if missed_names:
-                print(f"No nutrition estimate for: {missed_names}")
+            missed = [food for food in batch if food.calories is None]
+            for food in missed:
+                _failed_estimates.add(food.id)
+            if missed:
+                print("No nutrition estimate for: " + ", ".join(food.name for food in missed))
         if saved_count:
             print(f"Estimated nutrition for {saved_count} foods.")
+
+
+def foods_on(menus_or_plans):
+    # returns each food on these menus or meal plans once
+    foods = []
+    for group in menus_or_plans:
+        for item in group.items:
+            foods.append(item.food)
+    return unique_foods(foods)
 
 
 def unique_foods(foods):
@@ -362,16 +342,13 @@ def usda_for_query(name, query):
     # every word of this search has to be in the description
     # a branded food is only used when USDA's own foods have no match, since labels vary
     wanted = food_words(query)
-    skip_brands = bool(food_words(main_food(name)) & SOLD_DRY)
     branded_match = None
     for result in response.json().get("foods", []):
         description = result.get("description", "")
         if not wanted.issubset(food_words(description)):
             continue
         is_branded = result.get("dataType") == "Branded"
-        if is_branded and skip_brands:
-            continue
-        if not is_same_food(name, description):
+        if not is_same_food(name, description, is_branded):
             continue
         nutrition = read_usda_nutrients(result)
         if nutrition is None:
@@ -383,12 +360,14 @@ def usda_for_query(name, query):
     return branded_match
 
 
-def is_same_food(name, description):
+def is_same_food(name, description, is_branded):
     # checks that a USDA food is the dish itself and not a different food that shares a word
     # like "Syrup" for "Pancakes with Syrup" or "Lemon Chicken Orzo Soup" for "Lentil Soup with Orzo & Lemon"
     dish_words = food_words(name)
     description_words = food_words(description)
     if (REJECT_WORDS & description_words) - dish_words:
+        return False
+    if is_branded and food_words(main_food(name)) & SOLD_DRY:
         return False
 
     # "Pizza, no cheese" isn't "Cheese Pizza"
@@ -410,6 +389,28 @@ def is_same_food(name, description):
     if not main:
         return True
     return singular(main[-1]) in description_words
+
+
+def clear_wrong_usda_matches():
+    # clears saved USDA matches that is_same_food now rejects, so the menu sync looks them up again
+    # USDA writes brand names in capital letters, which is how a saved match is known to be branded
+    # returns how many foods were cleared
+    cleared = 0
+    for food in Food.query.filter_by(source="usda").all():
+        description = (food.source_name or "").removeprefix("USDA FoodData Central: ")
+        if is_same_food(food.name, description, description.isupper()):
+            continue
+        food.serving = None
+        food.calories = None
+        food.protein = None
+        food.carbs = None
+        food.fat = None
+        food.source = None
+        food.source_name = None
+        food.checked = False
+        cleared += 1
+    db.session.commit()
+    return cleared
 
 
 def read_usda_nutrients(result):

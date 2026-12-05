@@ -16,23 +16,15 @@ struct HallListView: View {
                 retry: { Task { await viewModel.load() } }
             ) { halls in
                 VStack(spacing: 0) {
-
-                    // Campus filter buttons
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) {
                             ForEach(viewModel.locations, id: \.self) { location in
                                 let isSelected = viewModel.selectedLocations.contains(location)
 
                                 Button {
-                                    // Toggles this campus filter on or off.
-                                    // Multiple selected campuses show halls from all selected campuses
-                                    // No selected campuses means all dining halls are shown
                                     viewModel.toggleLocation(location)
                                 } label: {
-                                    Text(location.replacingOccurrences(
-                                        of: " Campus",
-                                        with: ""
-                                    ))
+                                    Text(location.replacingOccurrences(of: " Campus", with: ""))
                                     .font(.subheadline.weight(.semibold))
                                     .padding(.horizontal, 16)
                                     .padding(.vertical, 9)
@@ -53,8 +45,6 @@ struct HallListView: View {
                         .padding(.vertical, 12)
                     }
 
-                    // Display all halls when no filters are selected
-                    // or only halls from the selected campuses.
                     let visible = viewModel.visibleHalls(from: halls)
 
                     if visible.isEmpty {
@@ -65,7 +55,6 @@ struct HallListView: View {
                         )
                     } else {
                         List(visible) { hall in
-                            // Tapping a hall pushes its menu screen.
                             NavigationLink(value: hall) {
                                 HallRow(hall: hall)
                             }

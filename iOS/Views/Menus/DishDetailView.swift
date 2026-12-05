@@ -5,8 +5,7 @@
 import SwiftUI
 
 struct DishDetailView: View {
-    let dish: Dish
-    var onNutrition: (Dish) -> Void = { _ in }
+    let onNutrition: (Dish) -> Void
 
     @Environment(PlateViewModel.self) private var plate
     @Environment(Backend.self) private var backend
@@ -14,12 +13,10 @@ struct DishDetailView: View {
     @State private var resolved: Dish
     @State private var portion: Double = 1.0
     @State private var isLookingUp = false
-    @State private var isAdding = false
 
     private let portionOptions: [Double] = [0.5, 1.0, 1.5, 2.0]
 
-    init(dish: Dish, onNutrition: @escaping (Dish) -> Void = { _ in }) {
-        self.dish = dish
+    init(dish: Dish, onNutrition: @escaping (Dish) -> Void) {
         self.onNutrition = onNutrition
         _resolved = State(initialValue: dish)
     }
@@ -77,19 +74,14 @@ struct DishDetailView: View {
             Button {
                 Task { await addToPlate() }
             } label: {
-                Group {
-                    if isAdding {
-                        ProgressView().tint(.white)
-                    } else {
-                        Text("Add \(portionLabel(portion)) to plate").font(.headline)
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .padding()
-                .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 12))
-                .foregroundStyle(.white)
+                Text("Add \(portionLabel(portion)) to plate")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding()
+                    .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 12))
+                    .foregroundStyle(.white)
             }
-            .disabled(isAdding || isLookingUp)
+            .disabled(isLookingUp)
             .padding()
             .background(.bar)
         }

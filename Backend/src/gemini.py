@@ -30,7 +30,9 @@ a value in the middle. If the answer does not give a serving size and all four v
 # one call estimates a whole menu, which is how dishes get numbers before anyone opens them
 PREDICT_INSTRUCTIONS = """You estimate nutrition for one typical dining-hall serving of each food.
 Reply with exactly one JSON object in this shape:
-{"items": [{"id": "the id you were given", "serving": "1 piece (140 g)", "calories": 230, "protein": 35, "carbs": 2, "fat": 9}]}
+{"items": [
+  {"id": "the id you were given", "serving": "1 piece (140 g)", "calories": 230, "protein": 35, "carbs": 2, "fat": 9}
+]}
 
 Rules:
 - Include one item for every food in the request.

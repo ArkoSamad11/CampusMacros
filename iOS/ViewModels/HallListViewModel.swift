@@ -10,9 +10,7 @@ import Observation
 final class HallListViewModel {
     private(set) var state: LoadState<[DiningHall]> = .idle
     private let service: any MenuService
-
     var selectedLocations: Set<String> = []
-
     let locations = ["North Campus", "West Campus", "Central Campus"]
 
     init(service: (any MenuService)? = nil) {
@@ -32,26 +30,20 @@ final class HallListViewModel {
             state = .failed(error.localizedDescription)
         }
     }
-    
+
+    /// Every hall when no campus is selected, otherwise the halls on the selected campuses.
     func visibleHalls(from halls: [DiningHall]) -> [DiningHall] {
-        // Every dining hall is shown when no filters are selected
-        guard !selectedLocations.isEmpty else {
+        if selectedLocations.isEmpty {
             return halls
         }
-        
-        return halls.filter {
-            selectedLocations.contains($0.campusLabel)
-        }
-        
+        return halls.filter { selectedLocations.contains($0.campusLabel) }
     }
-    
+
     func toggleLocation(_ location: String) {
-        // Keeps track of selected campus
         if selectedLocations.contains(location) {
             selectedLocations.remove(location)
         } else {
             selectedLocations.insert(location)
         }
     }
-    
 }

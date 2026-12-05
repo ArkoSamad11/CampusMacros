@@ -29,6 +29,14 @@
   <img src="screenshots/assistant/4-dinner-plans.png" width="200" alt="Assistant dinner plans with Add to plate and Save" />
 </p>
 
+<p>
+  <a href="screenshots/assistant/assistant-demo.mp4">
+    <img src="screenshots/assistant/assistant-demo.png" width="200" alt="Assistant demo video" />
+  </a>
+  <br />
+  <a href="screenshots/assistant/assistant-demo.mp4">▶ Assistant demo video</a>
+</p>
+
 ## Description
 
 CampusMacros helps Cornell students plan dining hall meals around their nutrition goals. It shows live menus and hours for every dining hall, with calories, protein, carbs, and fat for each dish, drawn from USDA data or web searches. A Gemini-powered chatbot answers nutrition questions and builds balanced meals from the day's menus to fit a user's calorie and protein targets, and users can save those meals to their account.

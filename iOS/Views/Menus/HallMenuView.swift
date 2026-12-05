@@ -39,7 +39,9 @@ struct HallMenuView: View {
         }
         .navigationTitle(viewModel.hall.name)
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(for: Dish.self) { DishDetailView(dish: $0) }
+        .navigationDestination(for: Dish.self) { dish in
+            DishDetailView(dish: dish, onNutrition: viewModel.update)
+        }
         // `task(id:)` re-runs whenever the selected meal changes (and cancels the old request).
         .task(id: viewModel.selectedMeal) { await viewModel.load() }
         .toolbar {

@@ -115,9 +115,25 @@ struct ProfileView: View {
                     .foregroundStyle(.secondary)
             case .loaded(let list):
                 ForEach(list) { plan in
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 8) {
                         Text(plan.name).font(.headline)
                         Text(plan.date)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        ForEach(Array(plan.items.enumerated()), id: \.offset) { _, item in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("\(portionLabel(item.servings)) \(item.name)")
+                                    .font(.subheadline)
+                                if let macros = item.macros {
+                                    MacroChipRow(macros: macros)
+                                } else {
+                                    Text("Nutrition not available yet")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        Text("Meal total")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         MacroChipRow(macros: plan.totals)

@@ -54,6 +54,14 @@ final class HomeViewModel {
         }
     }
 
+    /// Writes a dish back after its nutrition arrives, so the recommendation shows the same numbers.
+    func update(_ dish: Dish) {
+        guard case .loaded(var dishes) = state else { return }
+        guard let index = dishes.firstIndex(where: { $0.id == dish.id }) else { return }
+        dishes[index] = dish
+        state = .loaded(dishes)
+    }
+
     /// One assistant reply per signed-in user until the user pulls to refresh.
     /// The calorie request stays inside the range the chatbot's meal tool accepts.
     func loadSuggestion(remaining: Macros, backend: Backend, isRefresh: Bool = false) async {

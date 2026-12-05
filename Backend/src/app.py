@@ -10,7 +10,7 @@ import auth
 import chatbot
 import gemini
 from db import DiningHall, Food, MealPlan, MealPlanItem, Menu, MenuItem, User, db
-from nutrition import add_nutrition, look_up_food
+from nutrition import add_nutrition, look_up_food, predict_missing_nutrition
 from planner import SERVING_OPTIONS
 from utils import parse_date
 
@@ -45,6 +45,23 @@ def read_body():
     if not isinstance(body, dict):
         return {}
     return body
+
+
+def foods_from(plans):
+    # returns each food on these meal plans once
+    foods = {}
+    for plan in plans:
+        for item in plan.items:
+            foods[item.food_id] = item.food
+    return list(foods.values())
+
+
+def estimate_nutrition(foods):
+    # fills in missing calories and macros, and still lets the page load if Gemini is down
+    try:
+        predict_missing_nutrition(foods)
+    except gemini.GeminiError as error:
+        print(f"Could not estimate nutrition: {error}")
 
 
 @app.errorhandler(HTTPException)
@@ -150,6 +167,12 @@ def get_menu(hall_id):
         return failure_response("Dining hall not found.")
 
     menus = Menu.query.filter_by(hall_id=hall_id, date=date, meal=meal).order_by(Menu.start_time).all()
+    foods = {}
+    for menu in menus:
+        for item in menu.items:
+            foods[item.food_id] = item.food
+    estimate_nutrition(list(foods.values()))
+
     dishes = []
     for menu in menus:
         for item in menu.items:
@@ -211,6 +234,7 @@ def get_meal_plans():
     if user is None:
         return failure_response("Log in to see your meal plans.", 401)
     plans = MealPlan.query.filter_by(user_id=user.id).order_by(MealPlan.id.desc()).all()
+    estimate_nutrition(foods_from(plans))
     return success_response([plan.serialize() for plan in plans])
 
 
@@ -223,6 +247,7 @@ def get_meal_plan(plan_id):
     plan = MealPlan.query.filter_by(id=plan_id, user_id=user.id).first()
     if plan is None:
         return failure_response("Meal plan not found.")
+    estimate_nutrition(foods_from([plan]))
     return success_response(plan.serialize())
 
 
@@ -248,18 +273,28 @@ def create_meal_plan():
     if MealPlan.query.filter_by(user_id=user.id, name=name).first() is not None:
         return failure_response("You already have a meal plan with that name.", 409)
 
-    plan = MealPlan(user_id=user.id, name=name, date=date)
+    parsed = []
+    foods = []
+    seen = set()
     for item in items:
         if not isinstance(item, dict):
             return failure_response("Each item needs a food_id and servings.", 400)
         food_id = item.get("food_id")
         servings = item.get("servings", 1)
-        if type(food_id) is not int or db.session.get(Food, food_id) is None:
+        food = db.session.get(Food, food_id) if type(food_id) is int else None
+        if food is None:
             return failure_response(f"Food {food_id} not found.")
         if type(servings) not in (int, float) or servings not in SERVING_OPTIONS:
             return failure_response("Servings must be 0.5, 1, 1.5 or 2.", 400)
-        plan.items.append(MealPlanItem(food_id=food_id, servings=servings))
+        parsed.append((food_id, servings))
+        if food.id not in seen:
+            seen.add(food.id)
+            foods.append(food)
 
+    estimate_nutrition(foods)
+    plan = MealPlan(user_id=user.id, name=name, date=date)
+    for food_id, servings in parsed:
+        plan.items.append(MealPlanItem(food_id=food_id, servings=servings))
     db.session.add(plan)
     db.session.commit()
     return success_response(plan.serialize(), 201)
@@ -274,6 +309,7 @@ def delete_meal_plan(plan_id):
     plan = MealPlan.query.filter_by(id=plan_id, user_id=user.id).first()
     if plan is None:
         return failure_response("Meal plan not found.")
+    estimate_nutrition(foods_from([plan]))
     deleted = plan.serialize()
     db.session.delete(plan)
     db.session.commit()

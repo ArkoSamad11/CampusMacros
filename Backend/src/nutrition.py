@@ -1,10 +1,13 @@
-# finds calories and macros for a food the first time something needs them, in three steps
+# finds calories and macros for a food the first time something needs them
 # 1. our own database, where every earlier lookup is saved for good
 # 2. USDA FoodData Central
 # 3. a Gemini web search, only when USDA has no match
+# 4. a Gemini estimate, when the web search has no usable numbers
+# a menu also estimates every dish that still has no nutrition, in batches, so the numbers are ready to show
 
 import os
 import re
+import threading
 from concurrent.futures import ThreadPoolExecutor, wait
 
 import requests
@@ -18,6 +21,11 @@ USDA_DATA_TYPES = ["Foundation", "SR Legacy", "Survey (FNDDS)", "Branded"]
 USDA_NUTRIENTS = {1008: "calories", 2047: "calories", 2048: "calories", 1003: "protein", 1005: "carbs", 1004: "fat"}
 # how many foods add_nutrition_to_foods searches for at the same time
 SEARCH_THREADS = 10
+# how many dishes one Gemini estimate covers, so a menu stays one or two calls
+PREDICT_BATCH = 25
+# foods Gemini already failed to estimate in this process, so a refresh doesn't call it again
+_failed_estimates = set()
+_estimate_lock = threading.Lock()
 
 
 def words(text):
@@ -74,7 +82,8 @@ def add_nutrition_to_foods(foods, time_limit):
 
 
 def find_nutrition(name):
-    # returns a food's nutrition from USDA or the web, or None if neither has it
+    # returns a food's nutrition from USDA, the web, or a Gemini estimate, or None if none of them has it
+    # raises gemini.GeminiError when the estimate is needed but Gemini can't be reached
     try:
         nutrition = search_usda(name)
     except requests.RequestException as error:
@@ -82,9 +91,143 @@ def find_nutrition(name):
         nutrition = None
 
     if nutrition is None:
-        nutrition = gemini.search_nutrition(name)
+        try:
+            nutrition = gemini.search_nutrition(name)
+        except gemini.GeminiError as error:
+            print(f"Web nutrition search failed for {name}: {error}")
+            nutrition = None
         if nutrition is not None and not is_believable(nutrition):
             nutrition = None
+
+    if nutrition is None:
+        nutrition = estimate_one(name)
+    return nutrition
+
+
+def clear_prediction_failures():
+    # lets the menu sync try estimates again for foods that failed earlier in this process
+    with _estimate_lock:
+        _failed_estimates.clear()
+
+
+def predict_missing_nutrition(foods):
+    # estimates calories and macros for foods that don't have them yet, and saves the estimates
+    # foods that already have nutrition are left as they are
+    # raises gemini.GeminiError when Gemini can't be reached; estimates saved earlier in this call are kept
+    foods = unique_foods(foods)
+    if not foods or all(food.calories is not None for food in foods):
+        return
+
+    with _estimate_lock:
+        pending = []
+        for food in foods:
+            db.session.refresh(food)
+            if food.calories is not None:
+                _failed_estimates.discard(food.id)
+            elif food.id not in _failed_estimates:
+                pending.append(food)
+        if not pending:
+            return
+
+        saved_count = 0
+        for start in range(0, len(pending), PREDICT_BATCH):
+            batch = pending[start:start + PREDICT_BATCH]
+            try:
+                saved_count += estimate_batch(batch)
+            except gemini.GeminiError:
+                db.session.commit()
+                raise
+            missed = [food for food in batch if food.calories is None]
+            missed_ids = [food.id for food in missed]
+            missed_names = ", ".join(food.name for food in missed)
+            db.session.commit()
+            _failed_estimates.update(missed_ids)
+            if missed_names:
+                print(f"No nutrition estimate for: {missed_names}")
+        if saved_count:
+            print(f"Estimated nutrition for {saved_count} foods.")
+
+
+def unique_foods(foods):
+    # returns the foods once each, in the order they were given
+    found = {}
+    for food in foods:
+        if food.id is not None:
+            found[food.id] = food
+    return list(found.values())
+
+
+def estimate_one(name):
+    # returns a Gemini estimate for one food, or None if the numbers aren't usable
+    # raises gemini.GeminiError when Gemini can't be reached
+    estimates = gemini.predict_macros([{"id": food_key(name), "name": name}])
+    if not estimates:
+        return None
+    return nutrition_from_estimate(estimates[0])
+
+
+def estimate_batch(foods):
+    # saves Gemini estimates for this batch and retries the ones it skipped
+    # returns how many foods got an estimate
+    apply_estimates(foods, gemini.predict_macros(estimate_payload(foods)))
+    missed = [food for food in foods if food.calories is None]
+    saved = len(foods) - len(missed)
+    if missed and (saved == 0 or len(missed) <= 5):
+        apply_estimates(missed, gemini.predict_macros(estimate_payload(missed)))
+    return len([food for food in foods if food.calories is not None])
+
+
+def estimate_payload(foods):
+    # the id is the food's lookup key so the reply can be matched even if the name changes a little
+    return [{"id": food.key, "name": food.name} for food in foods]
+
+
+def apply_estimates(foods, estimates):
+    # copies usable estimates onto the matching foods
+    by_key = {}
+    for estimate in estimates:
+        label = estimate.get("id") or estimate.get("name")
+        if isinstance(label, str) and label.strip():
+            by_key[food_key(label)] = estimate
+    for food in foods:
+        nutrition = nutrition_from_estimate(by_key.get(food.key))
+        if nutrition is None and len(foods) == 1 and estimates:
+            nutrition = nutrition_from_estimate(estimates[0])
+        if nutrition is not None:
+            save_nutrition(food, nutrition)
+
+
+def as_number(value):
+    # returns the value as a float, or None when it isn't a usable number
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        match = re.search(r"\d+(?:\.\d+)?", value.replace(",", ""))
+        if match:
+            return float(match.group(0))
+    return None
+
+
+def nutrition_from_estimate(estimate):
+    # turns one Gemini estimate into the nutrition dict save_nutrition expects, or None
+    if not isinstance(estimate, dict):
+        return None
+    serving = estimate.get("serving")
+    if not isinstance(serving, str) or not serving.strip():
+        serving = "1 serving"
+    nutrition = {
+        "serving": serving.strip()[:120],
+        "source": "ai",
+        "source_name": "Gemini estimate",
+    }
+    limits = {"calories": 2500, "protein": 400, "carbs": 400, "fat": 400}
+    for macro, limit in limits.items():
+        value = as_number(estimate.get(macro))
+        if value is None or value < 0 or value > limit:
+            return None
+        nutrition[macro] = value
     return nutrition
 
 

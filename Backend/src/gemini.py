@@ -27,6 +27,17 @@ use the one that best matches the requested food, or the first one listed. If it
 a value in the middle. If the answer does not give a serving size and all four values, reply
 {"found": false}."""
 
+# one call estimates a whole menu, which is how dishes get numbers before anyone opens them
+PREDICT_INSTRUCTIONS = """You estimate nutrition for one typical dining-hall serving of each food.
+Reply with exactly one JSON object in this shape:
+{"items": [{"id": "the id you were given", "serving": "1 piece (140 g)", "calories": 230, "protein": 35, "carbs": 2, "fat": 9}]}
+
+Rules:
+- Include one item for every food in the request.
+- Copy each id exactly as given.
+- calories are kcal. protein, carbs, and fat are grams.
+- Use a realistic dining-hall serving of that dish. If you are unsure, still give your best estimate."""
+
 # Gemini sometimes answers 500 or 503 when it's overloaded, so those requests are retried up to two more times
 # a 429 means the quota is used up, so it isn't retried
 RETRIES = types.HttpRetryOptions(attempts=3, initial_delay=1.0, http_status_codes=[500, 503])
@@ -107,6 +118,28 @@ def search_nutrition(food_name):
         "source": "ai",
         "source_name": "Web search: " + ", ".join(websites[:3]),
     }
+
+
+def predict_macros(foods):
+    # asks Gemini to estimate calories, protein, carbs, and fat for each food
+    # foods is a list of {"id", "name"} dicts
+    # returns the estimated items, or raises GeminiError when Gemini can't answer
+    if not foods:
+        return []
+    config = types.GenerateContentConfig(
+        system_instruction=PREDICT_INSTRUCTIONS,
+        temperature=0,
+        response_mime_type="application/json",
+    )
+    response = ask_gemini("Foods:\n" + json.dumps(foods), config)
+    data = read_json(response.text)
+    if isinstance(data, dict) and isinstance(data.get("items"), list):
+        return [item for item in data["items"] if isinstance(item, dict)]
+    if isinstance(data, dict) and "calories" in data:
+        return [data]
+    if isinstance(data, list):
+        return [item for item in data if isinstance(item, dict)]
+    raise GeminiError("Gemini couldn't estimate nutrition. Please try again.")
 
 
 def search_result_titles(response):

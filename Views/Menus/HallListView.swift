@@ -43,7 +43,7 @@ struct HallListView: View {
                                         in: Capsule()
                                     )
                                     .foregroundStyle(
-                                        isSelected ? .white : .primary
+                                        isSelected ? Color.white : Color.primary
                                     )
                                 }
                                 .buttonStyle(.plain)

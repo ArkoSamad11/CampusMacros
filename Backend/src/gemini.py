@@ -13,6 +13,7 @@ load_dotenv()
 
 MODEL = os.environ.get("GEMINI_MODEL") or "gemini-3.1-flash-lite"
 TIMEOUT_MS = 60_000
+MAX_TOOL_CALLS = 10
 
 # Gemini skips Google Search when asked for JSON, so the web search takes two steps
 # first a plain question with search turned on, then a second call that turns the answer into JSON
@@ -84,9 +85,16 @@ def chat(messages, instructions, tools):
         system_instruction=instructions,
         tools=tools,
         temperature=0.2,
-        automatic_function_calling=types.AutomaticFunctionCallingConfig(maximum_remote_calls=6),
+        automatic_function_calling=types.AutomaticFunctionCallingConfig(maximum_remote_calls=MAX_TOOL_CALLS),
     )
     response = ask_gemini(contents, config)
+
+    # Gemini can use up its tool calls before it writes an answer
+    # so it gets one more turn with tools turned off, using what the tools already returned
+    if not response.text and response.automatic_function_calling_history:
+        config.tool_config = types.ToolConfig(function_calling_config=types.FunctionCallingConfig(mode="NONE"))
+        response = ask_gemini(response.automatic_function_calling_history, config)
+
     if not response.text:
         raise GeminiError("Gemini returned an empty reply. Please try again.")
     return response.text.strip()

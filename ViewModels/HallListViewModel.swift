@@ -44,7 +44,7 @@ final class HallListViewModel {
         }
         
         return halls.filter {
-            selectedLocations.contains($0.location)
+            selectedLocations.contains($0.campusLabel)
         }
         
     }

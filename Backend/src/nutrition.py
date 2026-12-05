@@ -8,6 +8,7 @@
 import os
 import re
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import requests
@@ -40,9 +41,13 @@ REJECT_WORDS = {
 USDA_CATEGORIES = {"soup", "fish", "egg", "restaurant", "beverage"}
 # brands list these by dry weight, which has about 2.5 times the calories of what's served
 SOLD_DRY = {"pasta", "rice", "orzo", "quinoa", "couscous", "oat", "oatmeal", "noodle", "spaghetti", "penne", "grain"}
-# foods Gemini already failed to estimate in this process, so a refresh doesn't call it again
-_failed_estimates = set()
-_gemini_paused = False
+# after a Gemini error, estimates wait a minute, since the free quota resets every minute
+GEMINI_PAUSE_SECONDS = 60
+# a food Gemini skipped is tried again an hour later instead of on every menu load
+MISSED_RETRY_SECONDS = 60 * 60
+# food id -> the time a skipped food can be tried again
+_missed_until = {}
+_gemini_paused_until = 0
 _estimate_lock = threading.Lock()
 
 
@@ -104,7 +109,7 @@ def predict_missing_nutrition(foods):
     # estimates calories and macros for foods that don't have them yet, and saves the estimates
     # foods that already have nutrition are left as they are
     # raises gemini.GeminiError when Gemini can't be reached; estimates saved earlier in this call are kept
-    global _gemini_paused
+    global _gemini_paused_until
     foods = unique_foods(foods)
     if not foods or all(food.calories is not None for food in foods):
         return
@@ -114,8 +119,8 @@ def predict_missing_nutrition(foods):
         for food in foods:
             db.session.refresh(food)
             if food.calories is not None:
-                _failed_estimates.discard(food.id)
-            elif food.id not in _failed_estimates:
+                _missed_until.pop(food.id, None)
+            elif _missed_until.get(food.id, 0) <= time.time():
                 pending.append(food)
         if not pending:
             return
@@ -124,9 +129,9 @@ def predict_missing_nutrition(foods):
         if saved_count:
             db.session.commit()
         pending = [food for food in pending if food.calories is None]
-        if not pending or _gemini_paused:
+        if not pending or time.time() < _gemini_paused_until:
             for food in pending:
-                _failed_estimates.add(food.id)
+                _missed_until[food.id] = _gemini_paused_until
             if saved_count:
                 print(f"Saved USDA nutrition for {saved_count} foods.")
             return
@@ -136,13 +141,13 @@ def predict_missing_nutrition(foods):
             try:
                 saved_count += estimate_batch(batch)
             except gemini.GeminiError:
-                _gemini_paused = True
+                _gemini_paused_until = time.time() + GEMINI_PAUSE_SECONDS
                 db.session.commit()
                 raise
             db.session.commit()
             missed = [food for food in batch if food.calories is None]
             for food in missed:
-                _failed_estimates.add(food.id)
+                _missed_until[food.id] = time.time() + MISSED_RETRY_SECONDS
             if missed:
                 print("No nutrition estimate for: " + ", ".join(food.name for food in missed))
         if saved_count:

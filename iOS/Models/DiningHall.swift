@@ -11,6 +11,14 @@ struct DiningHall: Codable, Identifiable, Hashable {
     let location: String
     let openNow: Bool
     let hoursSummary: String
+
+    /// "North Campus", or the hall's location when the campus area is missing.
+    var campusLabel: String {
+        if campusArea.isEmpty {
+            return location
+        }
+        return "\(campusArea.capitalized) Campus"
+    }
 }
 
 enum MealPeriod: String, Codable, CaseIterable, Identifiable {

@@ -11,8 +11,12 @@ final class HallListViewModel {
     private(set) var state: LoadState<[DiningHall]> = .idle
     private let service: any MenuService
 
-    init(service: any MenuService = Services.menu) {
-        self.service = service
+    var selectedLocations: Set<String> = []
+
+    let locations = ["North Campus", "West Campus", "Central Campus"]
+
+    init(service: (any MenuService)? = nil) {
+        self.service = service ?? Services.menu
     }
 
     /// `isRefresh` = pull-to-refresh: keep showing the old list instead of a spinner.

@@ -38,13 +38,18 @@ final class PlateViewModel {
         loggedToday + totals
     }
 
-    func add(_ dish: Dish, portion: Double) {
-        items.append(PlateItem(dish: dish, portion: portion))
+    func add(_ dish: Dish, portion: Double, meal: MealPeriod = .current) {
+        items.append(PlateItem(dish: dish, portion: portion, meal: meal))
     }
 
     /// Used by SwiftUI's swipe-to-delete (`.onDelete`).
     func remove(at offsets: IndexSet) {
         items.remove(atOffsets: offsets)
+    }
+
+    func remove(ids: [UUID]) {
+        guard !ids.isEmpty else { return }
+        items.removeAll { ids.contains($0.id) }
     }
 
     func clear() {

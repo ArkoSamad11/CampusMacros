@@ -1,72 +1,45 @@
-
 //
 //  HallListView.swift
-//  Tab 2, screen 1: list of dining halls. Tap one to push its menu.
+//  Tab 2, screen 1: search and list of dining halls. Tap one to push its menu.
 //
-
 import SwiftUI
 
 struct HallListView: View {
+    @Environment(\.palette) private var palette
     @State private var viewModel = HallListViewModel()
+    @State private var query = ""
 
     var body: some View {
         NavigationStack {
-            LoadStateView(
-                state: viewModel.state,
-                retry: { Task { await viewModel.load() } }
-            ) { halls in
-                VStack(spacing: 0) {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 10) {
-                            ForEach(viewModel.locations, id: \.self) { location in
-                                let isSelected = viewModel.selectedLocations.contains(location)
+            BrandedPage {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        CampusSearchField(text: $query, placeholder: "Search for dining...")
+                            .padding(.horizontal, 20)
 
-                                Button {
-                                    viewModel.toggleLocation(location)
-                                } label: {
-                                    Text(location.replacingOccurrences(of: " Campus", with: ""))
-                                    .font(.subheadline.weight(.semibold))
-                                    .padding(.horizontal, 16)
-                                    .padding(.vertical, 9)
-                                    .background(
-                                        isSelected
-                                            ? Color.accentColor
-                                            : Color(.secondarySystemBackground),
-                                        in: Capsule()
-                                    )
-                                    .foregroundStyle(
-                                        isSelected ? Color.white : Color.primary
-                                    )
-                                }
-                                .buttonStyle(.plain)
-                            }
+                        HStack(alignment: .center) {
+                            Text("Dining Halls")
+                                .font(.campusPageTitle)
+                            Spacer()
+                            campusFilter
                         }
-                        .padding(.horizontal)
-                        .padding(.vertical, 12)
-                    }
+                        .padding(.horizontal, 20)
 
-                    let visible = viewModel.visibleHalls(from: halls)
-
-                    if visible.isEmpty {
-                        ContentUnavailableView(
-                            "No dining halls",
-                            systemImage: "fork.knife",
-                            description: Text("Try selecting another campus.")
-                        )
-                    } else {
-                        List(visible) { hall in
-                            NavigationLink(value: hall) {
-                                HallRow(hall: hall)
-                            }
-                        }
-                        .listStyle(.plain)
-                        .refreshable {
-                            await viewModel.load(isRefresh: true)
+                        LoadStateView(
+                            state: viewModel.state,
+                            retry: { Task { await viewModel.load() } }
+                        ) { halls in
+                            hallList(viewModel.visibleHalls(from: halls, matching: query))
                         }
                     }
+                    .padding(.top, 16)
+                    .padding(.bottom, 24)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .refreshable {
+                    await viewModel.load(isRefresh: true)
                 }
             }
-            .navigationTitle("Dining Halls")
             .navigationDestination(for: DiningHall.self) {
                 HallMenuView(hall: $0)
             }
@@ -75,27 +48,90 @@ struct HallListView: View {
             }
         }
     }
+
+    private var campusFilter: some View {
+        Menu {
+            Button("All campuses") {
+                viewModel.selectedLocations.removeAll()
+            }
+            ForEach(viewModel.locations, id: \.self) { location in
+                Button {
+                    viewModel.toggleLocation(location)
+                } label: {
+                    if viewModel.selectedLocations.contains(location) {
+                        Label(location, systemImage: "checkmark")
+                    } else {
+                        Text(location)
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: viewModel.selectedLocations.isEmpty
+                  ? "line.3.horizontal.decrease.circle"
+                  : "line.3.horizontal.decrease.circle.fill")
+                .font(.title3)
+                .foregroundStyle(viewModel.selectedLocations.isEmpty ? Color.primary : palette.brand)
+                .frame(width: 44, height: 44)
+        }
+        .accessibilityLabel("Filter campuses")
+    }
+
+    @ViewBuilder
+    private func hallList(_ halls: [DiningHall]) -> some View {
+        if halls.isEmpty {
+            Text(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                 ? "No dining halls for that campus."
+                 : "No dining halls match that search.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+        } else {
+            VStack(spacing: 0) {
+                ForEach(Array(halls.enumerated()), id: \.element.id) { index, hall in
+                    NavigationLink(value: hall) {
+                        HallRow(hall: hall)
+                    }
+                    .buttonStyle(.plain)
+                    if index < halls.count - 1 {
+                        Rectangle()
+                            .fill(palette.hairline)
+                            .frame(height: 0.5)
+                            .padding(.leading, 20)
+                    }
+                }
+            }
+        }
+    }
 }
 
 private struct HallRow: View {
     let hall: DiningHall
+    @Environment(\.palette) private var palette
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(hall.name)
-                    .font(.headline)
-
-                Spacer()
-
-                Text(hall.openNow ? "Open" : "Closed")
-                    .font(.caption.bold())
-                    .foregroundStyle(hall.openNow ? .green : .secondary)
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Text(hall.name)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.primary)
+                    Circle()
+                        .fill(hall.openNow ? palette.open : palette.closed)
+                        .frame(width: 8, height: 8)
+                        .accessibilityLabel(hall.openNow ? "Open" : "Closed")
+                }
+                Text("\(hall.campusLabel) · \(hall.hoursSummary)")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             }
-            Text("\(hall.location) · \(hall.hoursSummary)")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary.opacity(0.8))
         }
-        .padding(.vertical, 4)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 14)
+        .contentShape(Rectangle())
     }
 }

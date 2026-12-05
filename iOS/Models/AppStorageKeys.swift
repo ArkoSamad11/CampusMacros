@@ -10,6 +10,7 @@ enum AppStorageKey {
     static let carbGoal     = "carbGoal"
     static let fatGoal      = "fatGoal"
     static let hideCalories = "hideCalories"
+    static let useDarkMode  = "useDarkMode"
     static let loggedDate   = "loggedDate"
     static let loggedMacros = "loggedMacros"
 }

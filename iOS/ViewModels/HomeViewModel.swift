@@ -10,6 +10,8 @@ import Observation
 final class HomeViewModel {
     private(set) var state: LoadState<[Dish]> = .idle
     private(set) var suggestion: LoadState<ChatResult> = .idle
+    /// The last question typed into the assistant, shown above its reply.
+    private(set) var question: String?
 
     private let service: any MenuService
     private var suggestionUserID: Int?
@@ -84,11 +86,25 @@ final class HomeViewModel {
         do {
             suggestion = .loaded(try await backend.chat(message: message))
             suggestionUserID = userID
+            question = nil
         } catch {
             if error.isCancellation {
                 suggestion = previous
                 return
             }
+            suggestion = .failed(error.localizedDescription)
+        }
+    }
+
+    /// Sends a question the user typed and shows the assistant's answer in place of the suggestion.
+    func ask(_ message: String, backend: Backend) async {
+        question = message
+        suggestion = .loading
+        do {
+            suggestion = .loaded(try await backend.chat(message: message))
+            suggestionUserID = backend.session?.userId
+        } catch {
+            if error.isCancellation { return }
             suggestion = .failed(error.localizedDescription)
         }
     }

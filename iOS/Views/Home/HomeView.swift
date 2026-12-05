@@ -11,6 +11,7 @@ struct HomeView: View {
     @State private var savingMealID: String?
     @State private var savedMealIDs: Set<String> = []
     @State private var mealSaveError: String?
+    @State private var prompt = ""
 
     @AppStorage(AppStorageKey.calorieGoal) private var calorieGoal = GoalDefaults.calories
     @AppStorage(AppStorageKey.proteinGoal) private var proteinGoal = GoalDefaults.protein
@@ -71,6 +72,22 @@ struct HomeView: View {
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         } else {
+                            HStack(spacing: 10) {
+                                TextField("Ask the assistant", text: $prompt)
+                                    .textFieldStyle(.roundedBorder)
+                                    .submitLabel(.send)
+                                    .onSubmit(sendPrompt)
+                                Button("Send", action: sendPrompt)
+                                    .buttonStyle(.borderedProminent)
+                                    .disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            }
+
+                            if let question = viewModel.question {
+                                Text("You asked: \(question)")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+
                             LoadStateView(
                                 state: viewModel.suggestion,
                                 retry: { Task { await viewModel.loadSuggestion(remaining: remaining, backend: backend, isRefresh: true) } }
@@ -110,6 +127,15 @@ struct HomeView: View {
                 Text(mealSaveError ?? "")
             }
         }
+    }
+
+    private func sendPrompt() {
+        let message = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        if message.isEmpty {
+            return
+        }
+        prompt = ""
+        Task { await viewModel.ask(message, backend: backend) }
     }
 
     private func add(_ meal: SuggestedMeal) {

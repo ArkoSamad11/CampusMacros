@@ -3,9 +3,12 @@
 
 import gemini
 from db import DiningHall, Menu, describe_plate
-from nutrition import look_up_food
-from planner import plan_meal
+from nutrition import add_nutrition_to_foods, look_up_food
+from planner import is_condiment, plan_meal
 from utils import clock_time, now_in_ithaca, parse_date
+
+# seconds build_meal spends looking up dishes, so the chat fits in the server's 120 second timeout
+LOOKUP_SECONDS = 45
 
 INSTRUCTIONS = """You are CampusMacros, a friendly nutrition assistant for Cornell University dining halls.
 It is {now} in Ithaca.
@@ -101,6 +104,8 @@ def answer(message, history):
         except ValueError as error:
             return {"error": str(error)}
 
+        add_nutrition_to_foods(foods_to_look_up(menus), LOOKUP_SECONDS)
+
         results = []
         for dining_hall, hall_menus in group_by_hall(menus).items():
             foods = {}
@@ -109,7 +114,11 @@ def answer(message, history):
                     foods[item.food.id] = item.food
             plate = plan_meal(list(foods.values()), calories, min_protein, stay_under)
             if plate is None:
-                results.append({"hall": dining_hall.name, "error": "Not enough dishes with nutrition data for this goal."})
+                if foods_to_look_up(hall_menus):
+                    error = "Still looking up nutrition for this hall's dishes. Try again in a minute."
+                else:
+                    error = "Not enough dishes with nutrition data for this goal."
+                results.append({"hall": dining_hall.name, "error": error})
                 continue
             plan = describe_plate(plate)
             plan["hall"] = dining_hall.name
@@ -145,6 +154,16 @@ def find_menus(campus_area, hall, meal, date):
     if not menus:
         raise ValueError(f"No dining hall menus were found for {meal} on {day}.")
     return day, meal, menus
+
+
+def foods_to_look_up(menus):
+    # returns the foods on these menus that haven't been searched yet, skipping condiments
+    foods = {}
+    for menu in menus:
+        for item in menu.items:
+            if not item.food.checked and not is_condiment(item.food.name):
+                foods[item.food.id] = item.food
+    return list(foods.values())
 
 
 def group_by_hall(menus):

@@ -9,8 +9,8 @@ from werkzeug.exceptions import HTTPException
 import auth
 import chatbot
 import gemini
-from db import DiningHall, Food, MealPlan, MealPlanItem, Menu, User, db
-from nutrition import look_up_food
+from db import DiningHall, Food, MealPlan, MealPlanItem, Menu, MenuItem, User, db
+from nutrition import add_nutrition, look_up_food
 from planner import SERVING_OPTIONS
 from utils import parse_date
 
@@ -30,10 +30,12 @@ MAX_HISTORY = 10
 
 
 def success_response(data, code=200):
+    # returns the data as JSON with a status code
     return jsonify(data), code
 
 
 def failure_response(message, code=404):
+    # returns an error message as JSON with a status code
     return jsonify({"error": message}), code
 
 
@@ -77,7 +79,9 @@ def register():
     db.session.add(user)
     db.session.commit()
     session = auth.start_session(user)
-    return success_response({"user": user.serialize(), **session.serialize()}, 201)
+    data = session.serialize()
+    data["user"] = user.serialize()
+    return success_response(data, 201)
 
 
 @app.route("/api/login/", methods=["POST"])
@@ -93,14 +97,18 @@ def login():
     if user is None or not auth.password_matches(user, password):
         return failure_response("Incorrect username or password.", 401)
     session = auth.start_session(user)
-    return success_response({"user": user.serialize(), **session.serialize()})
+    data = session.serialize()
+    data["user"] = user.serialize()
+    return success_response(data)
 
 
 @app.route("/api/session/", methods=["POST"])
 def refresh_session():
     # gives a session new tokens in exchange for its refresh token
     refresh_token = auth.bearer_token()
-    session = auth.renew_session(refresh_token) if refresh_token else None
+    session = None
+    if refresh_token:
+        session = auth.renew_session(refresh_token)
     if session is None:
         return failure_response("Invalid refresh token. Please log in again.", 401)
     return success_response(session.serialize())
@@ -175,6 +183,23 @@ def lookup_food():
         return failure_response(str(error), 502)
     if food.calories is None:
         return failure_response(f"No reliable nutrition data was found for {name}.")
+    return success_response(food.serialize())
+
+
+@app.route("/api/foods/<int:food_id>/nutrition/", methods=["POST"])
+def find_menu_food_nutrition(food_id):
+    # looks up nutrition for a dish on a dining hall menu, which anyone can do since each dish is searched only once
+    food = db.session.get(Food, food_id)
+    if food is None or MenuItem.query.filter_by(food_id=food_id).first() is None:
+        return failure_response("Dish not found on any menu.")
+
+    if not food.checked:
+        try:
+            add_nutrition(food)
+        except gemini.GeminiError as error:
+            return failure_response(str(error), 502)
+    if food.calories is None:
+        return failure_response(f"No reliable nutrition data was found for {food.name}.")
     return success_response(food.serialize())
 
 
@@ -308,4 +333,6 @@ def chat():
 
 
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=8000, debug=True)
+    # set HOST to 0.0.0.0 so a phone on the same Wi-Fi can reach this server
+    host = os.environ.get("HOST", "127.0.0.1")
+    app.run(host=host, port=8000, debug=True)

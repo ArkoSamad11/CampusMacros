@@ -1,0 +1,9 @@
+# Xcode
+xcuserdata/
+DerivedData/
+*.xcuserstate
+
+# personal build settings, see iOS/Config/Local.xcconfig.example
+iOS/Config/Local.xcconfig
+
+.DS_Store

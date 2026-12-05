@@ -7,10 +7,12 @@ ITHACA = ZoneInfo("America/New_York")
 
 
 def now_in_ithaca():
+    # returns the current date and time in Ithaca
     return datetime.now(ITHACA)
 
 
 def today():
+    # returns today's date in Ithaca as YYYY-MM-DD
     return now_in_ithaca().date().isoformat()
 
 
